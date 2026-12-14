@@ -1,6 +1,12 @@
 // NEXA AI MOBILE - minimal service worker (app shell cache).
-const CACHE = 'nexa-shell-v1';
-const SHELL = ['/', '/index.html', '/app.js', '/styles.css', '/manifest.webmanifest', '/icon.svg'];
+const CACHE = 'nexa-shell-v2';
+const SHELL = [
+  '/', '/index.html', '/app.js', '/styles.css', '/manifest.webmanifest',
+  '/assets/branding/icons/nexa-app-icon-192.png',
+  '/assets/branding/icons/nexa-app-icon-512.png',
+  '/assets/branding/logo/nexa-logo-256.png',
+  '/assets/branding/splash/splash-bg.webp',
+];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

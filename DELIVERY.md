@@ -110,3 +110,24 @@ endpoints still answering.
   models the resources so they can be plugged in, but nothing was fabricated
   here to make the quota table look complete.
 - Permanent hosting for the Node backend, and an APK rebuild.
+
+---
+
+# Stage 3 — Official brand assets integrated
+
+- **Source:** `/sdcard/Download/NexaAi/` — 4 JPEGs, exact original filenames preserved.
+- **Originals:** `public/assets/originals/` (byte-identical, untouched).
+- **Pipeline:** `scripts/build_assets.py` (reproducible; WebP via `cwebp`, PNG via Pillow).
+- **Inventory:** `docs/NEXA_ASSET_INVENTORY.md` · **Guidelines:** `docs/NEXA_BRAND_GUIDELINES.md`
+- **Wired into UI:** splash, login, header, body background, chat background + watermark,
+  agent avatars, empty states, glassmorphism cards, launcher + adaptive icon.
+- **Stage 3 APK:** `nexa-ai-mobile-1.1.0.apk` (versionCode 2), SHA-256
+  `637e2fada52b1e410a7ad02d15f8c58103c0c8d39b3092fc3c6cd7ce15e0d075`,
+  installed copy at `/sdcard/Download/NexaAi/nexa-ai-mobile-1.1.0.apk`.
+- **Staged only (screens not implemented in this build):** Image Studio, Video Studio,
+  API Discovery Center backgrounds.
+- **Missing (not fabricated):** transparent isolated logo, poster/wordmark lockup,
+  dedicated splash artwork, per-agent artwork.
+- **Verification limitation:** no headless browser in this environment, so screens were
+  validated by visual inspection of source + derived images and by HTTP reference checks
+  (all references 200), not by screenshotting the live WebView.

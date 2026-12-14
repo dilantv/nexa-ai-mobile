@@ -9,12 +9,23 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>NEXA AI MOBILE</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="96x96" href="/assets/branding/icons/nexa-app-icon-96.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/branding/icons/nexa-app-icon-192.png" />
+  <link rel="apple-touch-icon" href="/assets/branding/icons/nexa-app-icon-192.png" />
+  <link rel="preload" as="image" href="/assets/branding/icons/nexa-app-icon-512.png" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="login"><div class="card"><div class="logo"><div class="dot">⚡</div><div>NEXA AI MOBILE<small>loading…</small></div></div></div></div>
+  <!-- Branded splash (replaced by the app shell/login once boot resolves) -->
+  <div id="splash" class="splash">
+    <div class="splash-inner">
+      <img class="splash-logo" src="/assets/branding/icons/nexa-app-icon-512.png" alt="NEXA AI" width="132" height="132" />
+      <div class="splash-title">NEXA <span>AI</span></div>
+      <div class="splash-sub">MOBILE AGENT PLATFORM</div>
+      <div class="splash-bar"><i></i></div>
+      <div class="splash-note">free-only · zero paid fallback</div>
+    </div>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>

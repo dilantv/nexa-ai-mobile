@@ -39,7 +39,8 @@ function renderLogin() {
   document.body.innerHTML = `
     <div class="login">
       <div class="card">
-        <div class="logo"><div class="dot">⚡</div><div>NEXA AI MOBILE<small>free-only agent platform</small></div></div>
+        <img class="brandlogo" src="/assets/branding/icons/nexa-app-icon-512.png" alt="NEXA AI" width="64" height="64" />
+        <div class="logo"><div class="wordmark">NEXA <b>AI</b> MOBILE</div><small>free-only agent platform</small></div>
         <h1 style="margin-top:16px">Sign in</h1>
         <form id="loginForm">
           <label>Username</label>
@@ -72,7 +73,7 @@ function renderShell() {
   document.body.innerHTML = `
     <div class="app">
       <header class="top">
-        <div class="logo"><div class="dot">⚡</div><div>NEXA AI MOBILE<small>free-only agent platform</small></div></div>
+        <div class="logo"><img class="mark" src="/assets/branding/icons/nexa-app-icon-96.png" alt="NEXA AI" width="28" height="28" /><div><span class="wordmark">NEXA <b>AI</b></span><small>free-only agent platform</small></div></div>
         <div class="spacer"></div>
         <span id="freePill" class="pill">free: ?</span>
         <button class="btn ghost small" id="logout">⎋</button>
@@ -132,6 +133,10 @@ function viewChat(main) {
   $('#send').addEventListener('click', sendChat);
   $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendChat(); });
   paintChat();
+  if (!S.chat.length) {
+    const out = $('#chatOut');
+    if (out) out.innerHTML = `<div class="empty"><img src="/assets/branding/logo/nexa-logo-256.png" alt="" /><div><b>Start a conversation</b><div class="small">Choose an agent above. Routing is free-only; destructive tools pause for your approval.</div></div></div>`;
+  }
 }
 
 function paintMessage(m) {
@@ -147,6 +152,8 @@ function paintChat() { S.chat.forEach(paintMessage); }
 async function sendChat() {
   if (S.busy) return;
   const prompt = $('#prompt').value.trim(); if (!prompt) return;
+  const chatOut = $('#chatOut');
+  if (chatOut && chatOut.querySelector('.empty')) chatOut.innerHTML = '';
   const agent = S.settings.defaultAgent || 'general';
   const provider = $('#prov').value;
   const allowTools = $('#allowTools').checked;
@@ -190,7 +197,7 @@ function renderTaskSteps(el, steps) { if (el) el.innerHTML = steps.map(stepLine)
 // ---------------------------------------------------------------- agents
 function viewAgents(main) {
   main.innerHTML = `<div class="card"><h2>Agents</h2><p class="muted small">Each agent has an explicit tool allowlist. Destructive tools require your approval.</p></div>` +
-    S.agents.map((a) => `<div class="card"><div class="row"><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>
+    S.agents.map((a) => `<div class="card"><div class="row"><img class="agent-avatar" src="/assets/branding/icons/nexa-app-icon-96.png" alt="" /><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>
       <p class="muted small" style="margin:8px 0">${esc(a.description)}</p>
       <div class="chips">${a.tools.map((t) => `<span class="chip">🔧 ${esc(t)}</span>`).join('')}</div>
       <div style="height:10px"></div>

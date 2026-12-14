@@ -99,3 +99,84 @@ nav.tabs .i{font-size:17px;line-height:1}
 .login .card{width:100%;max-width:380px}
 code{background:#0a0e14;border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:12px}
 .warnbox{border:1px solid #4d3a1f;background:#241c0e;color:#ffd79a;border-radius:11px;padding:10px 12px;font-size:12.5px}
+
+/* ============================================================
+   NEXA BRAND LAYER (integrates the user's downloaded artwork)
+   Artwork lives only in backgrounds; all UI text stays on top
+   with contrast overlays for small Android screens.
+   ============================================================ */
+body{
+  background:
+    linear-gradient(180deg, rgba(8,12,20,.78) 0%, rgba(9,13,22,.90) 45%, rgba(8,11,18,.96) 100%),
+    radial-gradient(1200px 600px at 82% -12%, rgba(38,52,96,.55) 0%, rgba(11,15,20,0) 60%),
+    url('/assets/backgrounds/app-bg.webp') center top / cover no-repeat fixed;
+  background-color:#0b0f14;
+}
+.card{
+  background:linear-gradient(180deg, rgba(21,29,43,.84), rgba(24,33,49,.80));
+  border:1px solid rgba(120,150,200,.18);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+}
+header.top{background:rgba(9,13,20,.78)}
+.logo img.mark{width:28px;height:28px;border-radius:9px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 6px 18px rgba(80,120,255,.28)}
+.logo .wordmark{font-weight:800;letter-spacing:.4px}
+.logo .wordmark b{background:linear-gradient(135deg,#5b8cff,#8b5bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* Splash */
+.splash{
+  position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px;
+  background:
+    linear-gradient(180deg, rgba(6,9,16,.50) 0%, rgba(6,9,16,.86) 55%, rgba(6,9,16,.96) 100%),
+    url('/assets/branding/splash/splash-bg.webp') center / cover no-repeat;
+}
+.splash-inner{display:grid;justify-items:center;gap:9px;text-align:center}
+.splash-logo{width:128px;height:128px;border-radius:30px;object-fit:cover;
+  box-shadow:0 22px 60px rgba(80,120,255,.35),0 0 0 1px rgba(255,255,255,.07)}
+.splash-title{font-size:30px;font-weight:800;letter-spacing:2px;margin-top:6px}
+.splash-title span{background:linear-gradient(135deg,#5b8cff,#8b5bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.splash-sub{font-size:10.5px;letter-spacing:3.2px;color:#9fb3d1}
+.splash-bar{width:168px;height:3px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:8px}
+.splash-bar>i{display:block;height:100%;width:42%;border-radius:99px;background:linear-gradient(90deg,#5b8cff,#8b5bff);animation:splashload 1.15s ease-in-out infinite}
+@keyframes splashload{0%{transform:translateX(-120%)}100%{transform:translateX(330%)}}
+.splash-note{font-size:10.5px;letter-spacing:.5px;color:#6f86a6;margin-top:2px}
+
+/* Login */
+.login{
+  background:
+    linear-gradient(180deg, rgba(8,12,20,.62), rgba(8,12,20,.93)),
+    url('/assets/backgrounds/app-bg.webp') center / cover no-repeat fixed;
+}
+.login .card{
+  background:linear-gradient(180deg, rgba(24,33,49,.86), rgba(17,24,36,.9));
+  box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.05);
+}
+.login .brandlogo{width:64px;height:64px;border-radius:18px;object-fit:cover;margin-bottom:10px;
+  box-shadow:0 14px 40px rgba(80,120,255,.35)}
+.login h1{letter-spacing:.2px}
+
+/* Chat watermark + branded empty state */
+.chat{position:relative;background:linear-gradient(180deg,rgba(9,13,20,.74),rgba(9,13,20,.88)),url('/assets/backgrounds/chat/chat-bg.webp') center/cover no-repeat;border-radius:12px;padding:8px}
+.chat::before{
+  content:"";position:absolute;right:6px;top:0;width:140px;height:140px;pointer-events:none;
+  background:url('/assets/branding/logo/nexa-logo-256.png') center/contain no-repeat;opacity:.055;
+}
+.empty{display:grid;place-items:center;gap:10px;padding:22px 14px;text-align:center;color:var(--muted)}
+.empty img{width:58px;height:58px;border-radius:15px;object-fit:cover;opacity:.95}
+.empty b{color:var(--text)}
+
+/* Agent avatar */
+.agent-avatar{width:42px;height:42px;border-radius:13px;object-fit:cover;flex:0 0 auto;
+  box-shadow:0 0 0 1px rgba(255,255,255,.07),0 8px 22px rgba(80,120,255,.22)}
+
+/* Section hero (used by staged studio/API Hub screens when enabled) */
+.hero{position:relative;overflow:hidden;border-radius:14px;border:1px solid rgba(120,150,200,.18);min-height:120px;
+  background:#0e141d}
+.hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}
+.hero>.hero-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,20,.25),rgba(8,12,20,.85))}
+.hero>.hero-body{position:relative;padding:16px}
+
+@media (max-width:360px){
+  .splash-logo{width:104px;height:104px;border-radius:26px}
+  .splash-title{font-size:26px}
+  .card{padding:12px}
+}
