@@ -10,6 +10,28 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Real line icons (no emoji) for navigation and agents.
+const svg = (p) => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const ICONS = {
+  chat: svg('<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.6 9.6 0 0 1-3.9-.8L3 21l1.9-4.6A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/>'),
+  assistant: svg('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/>'),
+  agents: svg('<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 3v4M15 3v4M9 13h.01M15 13h.01M9 19v2M15 19v2"/>'),
+  tasks: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/>'),
+  logs: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>'),
+  providers: svg('<path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="3"/>'),
+  memory: svg('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>'),
+  usage: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>'),
+  admin: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
+};
+const AGENT_ICONS = {
+  researcher: svg('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
+  developer: svg('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>'),
+  automation: svg('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
+  reviewer: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
+  general: svg('<path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/>'),
+};
+
 async function api(path, { method = 'GET', body } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (S.csrf && method !== 'GET') headers['x-csrf-token'] = S.csrf;
@@ -66,9 +88,8 @@ function renderLogin() {
 // ---------------------------------------------------------------- shell
 function renderShell() {
   const allTabs = [
-    ['chat', '💬', 'Chat'], ['assistant', '📞', 'Assistant'], ['agents', '🤖', 'Agents'], ['tasks', '📋', 'Tasks'], ['logs', '📜', 'Logs'],
-    ['providers', '🔌', 'Providers'], ['memory', '🧠', 'Memory'], ['usage', '📊', 'Usage'],
-    ['settings', '⚙️', 'Settings'], ['admin', '🛡️', 'Audit'],
+    ['chat', 'Chat'], ['assistant', 'Assistant'], ['agents', 'Agents'], ['tasks', 'Tasks'], ['logs', 'Logs'],
+    ['providers', 'Providers'], ['memory', 'Memory'], ['usage', 'Usage'], ['settings', 'Settings'], ['admin', 'Audit'],
   ];
   const tabs = allTabs.filter(([id]) => id !== 'assistant' || (S.user && S.user.role === 'admin'));
   document.body.innerHTML = `
@@ -77,11 +98,11 @@ function renderShell() {
         <div class="logo"><img class="mark" src="/assets/branding/icons/nexa-app-icon-96.png" alt="NEXA AI" width="28" height="28" /><div><span class="wordmark">NEXA <b>AI</b></span><small>free-only agent platform</small></div></div>
         <div class="spacer"></div>
         <span id="freePill" class="pill">free: ?</span>
-        <button class="btn ghost small" id="logout">⎋</button>
+        <button class="btn ghost small" id="logout" aria-label="Sign out"><svg viewBox="0 0 24 24" class="ic"><path d="M12 2v10"/><path d="M18.4 6.6a8 8 0 1 1-12.8 0"/></svg></button>
       </header>
       <main id="main"></main>
       <nav class="tabs" id="tabs">
-        ${tabs.map(([id, i, l]) => `<button data-view="${id}" class="${S.view === id ? 'active' : ''}"><span class="i">${i}</span>${l}</button>`).join('')}
+        ${tabs.map(([id, l]) => `<button data-view="${id}" class="${S.view === id ? 'active' : ''}"><span class="i">${ICONS[id] || ''}</span>${l}</button>`).join('')}
       </nav>
     </div>`;
   $('#tabs').addEventListener('click', (e) => {
@@ -93,9 +114,14 @@ function renderShell() {
 }
 
 function renderView() {
-  const main = $('#main'); if (!main) return;
+  const old = $('#main'); if (!old) return;
+  // Recreate <main> on every view change so stale event listeners from a
+  // previous view can never fire again (this caused the keyboard to collapse
+  // and the API-key field to be cleared mid-typing).
+  const main = document.createElement('main');
+  main.id = 'main';
+  old.replaceWith(main);
   const views = { chat: viewChat, assistant: viewAssistant, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
-  main.innerHTML = '';
   (views[S.view] || viewChat)(main);
   window.scrollTo(0, 0);
 }
@@ -172,7 +198,7 @@ async function sendChat() {
     refreshTasks();
   } catch (e) {
     statusEl.textContent = 'error: ' + e.message;
-    paintMessage({ kind: 'agent', text: '⚠️ ' + e.message + (e.code ? ` [${e.code}]` : '') });
+    paintMessage({ kind: 'agent', text: 'Error: ' + e.message + (e.code ? ` [${e.code}]` : '') });
     if (e.code === 'FREE_CAPACITY_UNAVAILABLE' || e.code === 'DAILY_CAP' || e.code === 'MODEL_NOT_FREE') {
       paintMessage({ kind: 'meta', text: 'Hint: add a free provider key in Providers, or check Usage.' });
     }
@@ -198,9 +224,9 @@ function renderTaskSteps(el, steps) { if (el) el.innerHTML = steps.map(stepLine)
 // ---------------------------------------------------------------- agents
 function viewAgents(main) {
   main.innerHTML = `<div class="card"><h2>Agents</h2><p class="muted small">Each agent has an explicit tool allowlist. Destructive tools require your approval.</p></div>` +
-    S.agents.map((a) => `<div class="card"><div class="row"><img class="agent-avatar" src="/assets/branding/icons/nexa-app-icon-96.png" alt="" /><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>
+    S.agents.map((a) => `<div class="card"><div class="row"><span class="agent-avatar">${AGENT_ICONS[a.id] || ICONS.agents}</span><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>
       <p class="muted small" style="margin:8px 0">${esc(a.description)}</p>
-      <div class="chips">${a.tools.map((t) => `<span class="chip">🔧 ${esc(t)}</span>`).join('')}</div>
+      <div class="chips">${a.tools.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>
       <div style="height:10px"></div>
       <button class="btn small primary" data-use="${esc(a.id)}">Use in chat</button></div>`).join('');
   main.addEventListener('click', (e) => {
@@ -212,7 +238,7 @@ function viewAgents(main) {
 // ---------------------------------------------------------------- tasks
 function viewTasks(main) {
   main.innerHTML = `<div class="card"><h2>Task queue</h2><p class="muted small">${S.tasks.length} task(s). Tap to inspect, approve or cancel.</p>
-    <button class="btn small" id="reloadTasks">↻ Refresh</button></div>` +
+    <button class="btn small" id="reloadTasks">Refresh</button></div>` +
     (S.tasks.length ? '' : `<div class="card muted">No tasks yet. Start one from Chat.</div>`) +
     S.tasks.map((t) => `<div class="card" data-task="${esc(t.id)}">
       <div class="row"><span class="badge ${t.state === 'succeeded' ? 'ok' : t.state === 'failed' ? 'bad' : t.state === 'awaiting_approval' ? 'warn' : ''}">${esc(t.state)}</span>
@@ -220,7 +246,7 @@ function viewTasks(main) {
       <p style="margin:8px 0 6px">${esc(t.prompt).slice(0, 240)}</p>
       <div class="log" data-steps></div>
       ${t.result ? `<div class="msg agent" style="margin-top:8px">${esc(t.result.text)}</div>` : ''}
-      ${t.error ? `<div class="msg agent" style="border-color:#5a2530;margin-top:8px">⚠️ ${esc(t.error.code)}: ${esc(t.error.message)}</div>` : ''}
+      ${t.error ? `<div class="msg agent" style="border-color:#5a2530;margin-top:8px">Error: ${esc(t.error.code)}: ${esc(t.error.message)}</div>` : ''}
       ${(t.approvals || []).filter((a) => a.status === 'pending').map((a) => `<div class="warnbox" style="margin-top:8px">Approval needed: <b>${esc(a.tool)}</b> ${esc(JSON.stringify(a.args))}
         <div style="height:8px"></div><button class="btn small primary" data-approve="${esc(a.id)}">Approve</button> <button class="btn small danger" data-deny="${esc(a.id)}">Deny</button></div>`).join('')}
       <div style="height:8px"></div><button class="btn small danger" data-cancel="${esc(t.id)}">Cancel</button>
@@ -263,10 +289,10 @@ function viewProviders(main) {
       <div class="kv"><span>enabled</span><b>${p.enabled ? 'yes' : 'no'}</b></div>
       <div class="kv"><span>last health</span><b>${p.lastHealth ? (p.lastHealth.ok ? 'ok ' + (p.lastHealth.latencyMs || 0) + 'ms' : 'fail: ' + esc(p.lastHealth.error || '')) : '—'}</b></div>
       <div class="row wrap" style="margin-top:10px">
-        <button class="btn small" data-refresh="${esc(p.id)}">↻ Discover models</button>
-        <button class="btn small" data-health="${esc(p.id)}">♥ Health check</button>
+        <button class="btn small" data-refresh="${esc(p.id)}">Discover models</button>
+        <button class="btn small" data-health="${esc(p.id)}">Health check</button>
         <button class="btn small ${p.enabled ? 'danger' : 'primary'}" data-enable="${esc(p.id)}" data-val="${p.enabled ? '0' : '1'}">${p.enabled ? 'Disable' : 'Enable'}</button>
-        <a class="btn small ghost" href="${esc(p.docsUrl)}" target="_blank" rel="noopener">docs ↗</a>
+        <a class="btn small ghost" href="${esc(p.docsUrl)}" target="_blank" rel="noopener">docs</a>
       </div>
       <div class="row" style="margin-top:8px">
         <input data-key-input="${esc(p.id)}" type="password" autocomplete="off" placeholder="${p.configured ? 'key set — paste a new key to replace' : 'paste free API key'}" style="flex:1" />
@@ -283,6 +309,7 @@ function viewProviders(main) {
   main.addEventListener('click', async (e) => {
     const r = e.target.dataset.refresh, h = e.target.dataset.health, en = e.target.dataset.enable;
     const sk = e.target.dataset.savekey, sb = e.target.dataset.savebase, sm = e.target.dataset.savemodels;
+    if (!r && !h && !en && !sk && !sb && !sm) return; // ignore unrelated clicks
     try {
       if (sk) {
         const inp = main.querySelector(`[data-key-input="${sk}"]`);
@@ -343,7 +370,7 @@ function viewUsage(main) {
     <div style="height:10px"></div><div class="bar"><i style="width:${pct}%"></i></div>
     <p class="muted small" style="margin-top:6px">${u.dailyRemaining || 0} requests left today (local cap protects free quota).</p></div>
     <div class="card"><h2>By provider</h2>${Object.entries(u.byProvider || {}).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${v.requests} req · ${v.inputTokens + v.outputTokens} tok · ${v.errors} err</b></div>`).join('') || '<p class="muted small">No usage yet.</p>'}</div>
-    <div class="card"><h2>Recent calls</h2><div class="log">${(S.usage?.recent || []).map((r) => `${new Date(r.createdAt).toLocaleTimeString()} ${r.ok ? '✓' : '✗'} ${esc(r.provider)}/${esc(r.model)} ${r.inputTokens}+${r.outputTokens}tok ${r.latencyMs}ms`).join('\n') || 'none'}</div></div>`;
+    <div class="card"><h2>Recent calls</h2><div class="log">${(S.usage?.recent || []).map((r) => `${new Date(r.createdAt).toLocaleTimeString()} ${r.ok ? 'ok' : 'err'} ${esc(r.provider)}/${esc(r.model)} ${r.inputTokens}+${r.outputTokens}tok ${r.latencyMs}ms`).join('\n') || 'none'}</div></div>`;
 }
 
 // ---------------------------------------------------------------- settings
@@ -366,7 +393,7 @@ function viewSettings(main) {
 function viewAdmin(main) {
   main.innerHTML = `<div class="card"><h2>Audit log</h2><p class="muted small">Append-only trail of security-relevant actions for this account.</p>
     <div class="log" style="max-height:60vh">${S.audit.map((a) => `${new Date(a.ts).toLocaleTimeString()} ${esc(a.action)} ${esc(JSON.stringify(a.detail))}`).join('\n') || 'none'}</div></div>
-    <div class="card"><h2>Tools & permissions</h2>${S.tools.map((t) => `<div class="kv"><span>${esc(t.name)} ${t.requiresApproval ? '🔒' : ''}</span><b>${t.disabled ? 'disabled' : esc(t.permissions.join(','))}</b></div>`).join('')}</div>`;
+    <div class="card"><h2>Tools & permissions</h2>${S.tools.map((t) => `<div class="kv"><span>${esc(t.name)} ${t.requiresApproval ? ' (approval)' : ''}</span><b>${t.disabled ? 'disabled' : esc(t.permissions.join(','))}</b></div>`).join('')}</div>`;
 }
 
 function syncTabs() { $$('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.view === S.view)); }
@@ -461,7 +488,7 @@ function paintAssistant(main, d) {
     }).join('') : '<p class="muted small">No calls.</p>'}</div>
 
     <div class="card"><h2>Messages</h2><div class="log" style="max-height:240px">${(d.messages || []).slice(0, 20).map(function (m) {
-      return (m.direction === 'in' ? '← ' : '→ ') + esc(m.channel) + ' ' + esc(String(m.body).slice(0, 120));
+      return (m.direction === 'in' ? 'in: ' : 'out: ') + esc(m.channel) + ' ' + esc(String(m.body).slice(0, 120));
     }).join('\n') || 'none'}</div></div>
   `;
   wireAssistant(main);
@@ -542,11 +569,11 @@ function wireAssistant(main) {
     try { await api('/api/assistant/tasks', { method: 'POST', body: { title } }); toast('Task added'); reload(); }
     catch (e) { toast(e.message, true); }
   });
-  main.addEventListener('click', async (e) => {
+  main.onclick = async (e) => {
     const id = e.target.dataset.done; if (!id) return;
     try { await api('/api/assistant/tasks/' + id, { method: 'PATCH', body: { status: 'done' } }); toast('Done'); reload(); }
     catch (err) { toast(err.message, true); }
-  });
+  };
 }
 
 // ---------------------------------------------------------------- SSE + loaders

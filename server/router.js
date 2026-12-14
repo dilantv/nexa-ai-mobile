@@ -561,7 +561,7 @@ export function serveStatic(req, res, url) {
     }
     securityHeaders(res);
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600' });
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': (ext === '.html' || path.basename(filePath) === 'sw.js') ? 'no-store' : 'public, max-age=3600' });
     fs.createReadStream(filePath).pipe(res);
   });
 }

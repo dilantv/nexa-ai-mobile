@@ -180,3 +180,11 @@ header.top{background:rgba(9,13,20,.78)}
   .splash-title{font-size:26px}
   .card{padding:12px}
 }
+
+/* Real SVG icons (replaces emoji) */
+.i svg{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.agent-avatar{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;
+  background:rgba(91,140,255,.14);border:1px solid rgba(120,150,200,.22);color:#a9c2ff;
+  box-shadow:0 0 0 1px rgba(255,255,255,.03),0 8px 22px rgba(80,120,255,.18)}
+.agent-avatar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn svg.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
