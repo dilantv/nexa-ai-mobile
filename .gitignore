@@ -12,6 +12,9 @@ android/app/build/
 android/build/
 android/.gradle/
 android/local.properties
+android/out/
+android/assets/config.json
+android/java/ai/nexa/mobile/Config.java
 dist/
 *.apk
 *.aab
