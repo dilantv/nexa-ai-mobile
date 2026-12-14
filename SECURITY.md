@@ -18,9 +18,60 @@
 - Login attempts rate-limited to 8 / 5 min per IP.
 
 ## Authorization
-- Single-role admin in this build (bootstrap user). Admin-only endpoints
-  (provider key management) check `role === 'admin'`.
-- Strict per-user namespacing on tasks, memory, usage, audit.
+- Two roles since stage 2: `admin` (the owner) and `user` (an invited friend).
+  Permissions live in `server/rbac.js` and are enforced by
+  `assertCan(user, permission)` on the server; hiding a UI control is never
+  treated as a security control.
+- Administrator-only: user management, invitations, password resets, provider
+  enable/refresh/health, provider secrets, quotas, cost policy, system health
+  and the global audit log. An ordinary user receives `403 FORBIDDEN`.
+- Strict per-user namespacing on tasks, memory, usage, userkeys, shares, files,
+  sessions and settings. Cross-tenant access returns 404 (or `removed:false`),
+  never another user's data.
+- The last active administrator cannot be suspended, demoted or deleted, and an
+  administrator cannot lock themselves out (`SELF_LOCKOUT`, `LAST_ADMIN`,
+  `SELF_DELETE`).
+- Suspension and password resets drop every live session immediately, so a
+  stale cookie stops working at once.
+
+## Multi-user accounts
+- Registration is invitation-only by default (`NEXA_REGISTRATION_MODE=invite`).
+  Invitation tokens are 192-bit and stored **hashed**; the raw token is returned
+  once at creation and never again. Invitations carry an expiry, a use limit and
+  an optional approval requirement, and can be revoked.
+- New accounts may start as `pending` and cannot sign in until an administrator
+  approves them (`ACCOUNT_PENDING`, `ACCOUNT_SUSPENDED`).
+- Password resets are single-use, expiring, hashed tokens. The request endpoint
+  answers identically for unknown usernames, so it cannot enumerate accounts.
+- Account deletion purges every row owned by that tenant. The audit trail is
+  deliberately retained (append-only, no personal data).
+
+## Personal API keys
+- Per-user provider keys are encrypted with AES-256-GCM before they are written;
+  the data key lives in `data/.data-key` (mode 0600) and is not derived from any
+  user password.
+- Every API response exposes only a `••••1234` hint. The plaintext never appears
+  in a response, a log line, or `data/nexa.json`.
+- Storing a key requires an explicit billing acknowledgement, because the user's
+  own provider account may be charged.
+- `scripts/verify-multiuser.js` asserts that the plaintext is absent from the
+  database file and invisible to other users (including the administrator).
+
+## Cost protection
+- Free by default. Paid usage requires all of: `NEXA_ALLOW_PAID=1`, a positive
+  monthly ceiling, `confirm: true`, and an acknowledged estimate for the account
+  being charged. Anything missing keeps the operation blocked, and there is no
+  paid fallback path in the router.
+- `assertPaidAllowed()` is the single gate for any future paid call; ordinary
+  users have no permission to modify the policy.
+
+## Quotas
+- Per-user daily limits are enforced server-side before the work starts
+  (`QUOTA_EXCEEDED` with `details.resetAt`), so the client can explain which
+  limit was hit and when it resets.
+- A request that failed on the provider side does not consume quota, so a
+  free-tier outage cannot drain an account's allowance. Abuse is handled by the
+  rate limiter instead.
 
 ## Input handling
 - JSON body limit 1 MB; strict validators (`str`, `oneOf`, `idStr`).
