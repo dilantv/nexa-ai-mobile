@@ -271,14 +271,17 @@ function viewProviders(main) {
         <input data-key-input="${esc(p.id)}" type="password" autocomplete="off" placeholder="${p.configured ? 'key set — paste a new key to replace' : 'paste free API key'}" style="flex:1" />
         <button class="btn small primary" data-savekey="${esc(p.id)}">Save key</button>
       </div>
-      ${p.id === 'omniroute' ? `<div class="row" style="margin-top:6px"><input data-base-input="omniroute" placeholder="OmniRoute base URL, e.g. http://127.0.0.1:20128/v1" style="flex:1" /><button class="btn small" data-savebase="omniroute">Save URL</button></div>` : ''}
+      ${p.id === 'omniroute' ? `<div class="row" style="margin-top:6px"><input data-base-input="omniroute" placeholder="OmniRoute base URL, e.g. http://127.0.0.1:20128/v1" style="flex:1" /><button class="btn small" data-savebase="omniroute">Save URL</button></div>
+      <label style="margin-top:8px">Free model allowlist (one ID per line — only these are ever routed)</label>
+      <textarea data-models-input="omniroute" placeholder="e.g. openai/gpt-oss-20b">${esc((p.freeModels || []).join('\n'))}</textarea>
+      <div style="height:6px"></div><button class="btn small" data-savemodels="omniroute">Save allowlist</button>` : ''}
       <p class="muted small" style="margin-top:6px">Keys are stored server-side only (0600 file) and are never returned to the app.</p>
       <details style="margin-top:8px"><summary class="small muted">free model IDs (${p.freeModelCount})</summary>
         <div class="log" style="margin-top:8px;max-height:200px">${esc((p.freeModels || []).join('\n')) || 'none discovered yet'}</div></details>
     </div>`).join('');
   main.addEventListener('click', async (e) => {
     const r = e.target.dataset.refresh, h = e.target.dataset.health, en = e.target.dataset.enable;
-    const sk = e.target.dataset.savekey, sb = e.target.dataset.savebase;
+    const sk = e.target.dataset.savekey, sb = e.target.dataset.savebase, sm = e.target.dataset.savemodels;
     try {
       if (sk) {
         const inp = main.querySelector(`[data-key-input="${sk}"]`);
@@ -293,6 +296,12 @@ function viewProviders(main) {
         if (!val) { toast('Enter a base URL', true); return; }
         await api('/api/admin/providers/omniroute/secret', { method: 'POST', body: { baseUrl: val } });
         toast('OmniRoute URL saved');
+      }
+      if (sm) {
+        const ta = main.querySelector('[data-models-input="omniroute"]');
+        const models = (ta && ta.value || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+        await api('/api/admin/providers/omniroute/secret', { method: 'POST', body: { models } });
+        toast(`Allowlist saved (${models.length} model IDs)`);
       }
       if (r) { toast('Discovering…'); await api(`/api/providers/${r}/refresh`, { method: 'POST' }); toast('Models refreshed'); }
       if (h) { const res = await api(`/api/providers/${h}/health`, { method: 'POST' }); toast(res.health.ok ? 'Healthy (' + (res.health.latencyMs || 0) + 'ms)' : 'Health: ' + (res.health.error || 'fail'), !res.health.ok); }

@@ -17,7 +17,35 @@ Termux (Android)
 ```
 Start/repair: `bash scripts/deploy.sh` · Health: `node scripts/healthcheck.js`
 
-## Free hosting reality check
+## OmniRoute (optional, local gateway)
+
+OmniRoute runs **on this phone** and is only reachable on loopback — it is not
+tunnelled and not exposed to the internet.
+
+- **Dashboard (paste provider API keys here):** `http://127.0.0.1:20128`
+  (redirects to `/login` on first run; set the dashboard password there)
+- **API base for NEXA:** `http://127.0.0.1:20128/v1`
+- **Security:** started with `OMNIROUTE_SERVER_HOST=127.0.0.1` and
+  `REQUIRE_API_KEY=true`. `/v1/models` returns `401` without a key (verified).
+  Never expose port 20128 through a tunnel.
+
+### Steps
+1. On the phone, open `http://127.0.0.1:20128` → set the dashboard password.
+2. Connect a provider (e.g. Groq with a free key) and **create an OmniRoute API key**.
+3. In **NEXA → Providers → OmniRoute**:
+   - Base URL: `http://127.0.0.1:20128/v1`
+   - Key: the OmniRoute API key
+   - **Free model allowlist:** paste the exact model IDs you want (one per line).
+     NEXA only ever routes IDs on this allowlist, so OmniRoute's paid providers
+     are never used.
+4. **Health check** → then chat.
+
+Keep it alive: `nohup bash scripts/supervise-omniroute.sh &` (loopback + auth).
+Logs: `$PREFIX/tmp/opencode/omniroute.log`.
+
+> Note: OmniRoute 3.8.55 warns that `better-sqlite3` has no native binding on
+> Termux and falls back; the dashboard and `/v1` still work (startup ~30s).
+> `omniroute runtime repair` cannot rebuild it without a matching prebuilt binary.
 
 | Option | Free? | Login needed? | Suitable as permanent backend? |
 |---|---|---|---|

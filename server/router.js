@@ -268,6 +268,11 @@ export async function handleApi(req, res, url) {
       config.providers[pid].baseUrl = bu;
       PROVIDERS.omniroute.baseUrl = bu;
     }
+    if (body.models !== undefined && pid === 'omniroute') {
+      if (!Array.isArray(body.models)) throw new HttpError(400, 'models must be an array');
+      const models = body.models.slice(0, 200).map((m) => str(m, { max: 120, name: 'model' }).trim()).filter(Boolean);
+      store.setProvider(pid, { models, lastCheckedAt: new Date().toISOString() });
+    }
     saveProviderSecrets();
     store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'provider.secret.set', detail: { provider: pid, hasKey: !!config.providers[pid].apiKey }, ip: clientIp(req) });
     return ok(res, { provider: providerPublicInfo(pid, store.getProvider(pid) || {}) });
