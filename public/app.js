@@ -141,6 +141,7 @@ function viewChat(main) {
           <option value="auto">auto (free-only routing)</option>
           ${free.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${p.freeModelCount} free)</option>`).join('')}
         </select>
+        <select id="model" style="max-width:260px"><option value="">auto model (free)</option></select>
         <span class="muted small">${free.length ? free.length + ' free provider(s) ready' : 'no free provider configured'}</span>
       </div>
       <label>Message</label>
@@ -158,6 +159,15 @@ function viewChat(main) {
     api('/api/settings', { method: 'POST', body: { defaultAgent: b.dataset.agent } }).catch(() => {});
   });
   $('#send').addEventListener('click', sendChat);
+  const fillModels = () => {
+    const pid = $('#prov').value;
+    const sel = $('#model'); if (!sel) return;
+    const p = free.find((x) => x.id === pid);
+    const list = p ? (p.freeModels || []) : [];
+    sel.innerHTML = '<option value="">auto model (free)</option>' + list.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
+  };
+  $('#prov').addEventListener('change', fillModels);
+  fillModels();
   $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendChat(); });
   paintChat();
   if (!S.chat.length) {
@@ -183,13 +193,14 @@ async function sendChat() {
   if (chatOut && chatOut.querySelector('.empty')) chatOut.innerHTML = '';
   const agent = S.settings.defaultAgent || 'general';
   const provider = $('#prov').value;
+  const model = ($('#model') && $('#model').value) || '';
   const allowTools = $('#allowTools').checked;
   S.chat.push({ kind: 'user', text: prompt }); paintMessage({ kind: 'user', text: prompt });
   $('#prompt').value = '';
   S.busy = true;
   const statusEl = paintMessage({ kind: 'meta', text: 'queued…' });
   try {
-    const r = await api('/api/chat', { method: 'POST', body: { agent, prompt, provider, allowTools } });
+    const r = await api('/api/chat', { method: 'POST', body: { agent, prompt, provider, model: model || null, allowTools } });
     const task = r.task;
     S.activeTaskId = task.id;
     statusEl.textContent = `task ${task.id} · ${task.state}`;

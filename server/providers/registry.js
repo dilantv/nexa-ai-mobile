@@ -32,11 +32,10 @@ export const OPENCODE_ZEN_FREE_MODELS = {
 };
 
 // Token Harbor free allowance models (verified: tokenharbor.ai/pricing, 2026-12-14).
-// Free route requires the user to ENABLE free models in their dashboard.
-// NOTE: free-route traffic may be retained/reviewed per their privacy policy.
+// Free model IDs END IN "-free". Non-suffixed variants are NOT free and are refused.
 export const TOKENHARBOR_FREE_MODELS = {
-  'deepseek-v4.1-flash': {},
-  'mimo-v2.6-flash': {},
+  'deepseek-v4.1-flash-free': {},
+  'mimo-v2.6-flash-free': {},
 };
 
 export const PROVIDERS = {
@@ -82,9 +81,10 @@ export const PROVIDERS = {
     verified: true,
     enabledByDefault: true,
     freeModels: TOKENHARBOR_FREE_MODELS,
-    discoveryMode: 'static',
-    notes: 'Free $0 allowance (no card), rolling 7-day reset. Enable free models in your dashboard first. Free-route content may be retained per policy.',
-    defaultModel: 'deepseek-v4.1-flash',
+    discoveryMode: 'openai-free-suffix',
+    freeSuffix: ['-free', ':free'],
+    notes: 'Free $0 allowance (no card). Only model IDs ending in "-free" are ever routed; enable free models in your dashboard first.',
+    defaultModel: 'deepseek-v4.1-flash-free',
   },
   opencode_zen: {
     id: 'opencode_zen',
@@ -138,8 +138,15 @@ export function providerEnabledByConfig(id) {
 export function isFreeModel(id, modelId, discovered = []) {
   const p = PROVIDERS[id];
   if (!p) return false;
-  if (['static'].includes(p.discoveryMode) || id === 'opencode_zen') {
-    return !!(p.freeModels && Object.prototype.hasOwnProperty.call(p.freeModels, modelId));
+  if (p.discoveryMode === 'static' || id === 'opencode_zen') {
+    const suffixOk = id === 'opencode_zen' ? String(modelId).endsWith('-free') : true;
+    return suffixOk && !!(p.freeModels && Object.prototype.hasOwnProperty.call(p.freeModels, modelId));
+  }
+  if (p.discoveryMode === 'openai-free-suffix') {
+    // Free IDs must end with the provider's free suffix AND be in the discovered list.
+    const suffixOk = (p.freeSuffix || ['-free']).some((s) => String(modelId).endsWith(s));
+    const list = discovered.length ? discovered : (p.freeModels ? Object.keys(p.freeModels) : []);
+    return suffixOk && list.includes(modelId);
   }
   if (p.discoveryMode === 'openrouter-free') {
     return discovered.includes(modelId);
@@ -162,6 +169,9 @@ export function assertFreeModel(id, modelId, discovered = []) {
 export function providerPublicInfo(id, state = {}) {
   const p = PROVIDERS[id];
   const discovered = state.models || [];
+  const freeList = (p.discoveryMode === 'static' || id === 'opencode_zen')
+    ? (p.freeModels ? Object.keys(p.freeModels) : [])
+    : (discovered.length ? discovered : (p.freeModels ? Object.keys(p.freeModels) : []));
   return {
     id: p.id,
     name: p.name,
@@ -172,8 +182,8 @@ export function providerPublicInfo(id, state = {}) {
     docsUrl: p.docsUrl,
     notes: p.notes,
     discoveryMode: p.discoveryMode,
-    freeModelCount: p.freeModels ? Object.keys(p.freeModels).length : discovered.length,
-    freeModels: p.freeModels ? Object.keys(p.freeModels) : discovered,
+    freeModelCount: freeList.length,
+    freeModels: freeList,
     lastHealth: state.lastHealth || null,
     lastCheckedAt: state.lastCheckedAt || null,
     defaultModel: p.defaultModel || null,

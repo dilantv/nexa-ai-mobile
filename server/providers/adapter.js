@@ -48,6 +48,18 @@ export async function discoverFreeModels(id) {
       .filter((m) => m && m.pricing && m.pricing.prompt === '0' && m.pricing.completion === '0')
       .map((m) => m.id);
   }
+  if (p.discoveryMode === 'openai-free-suffix') {
+    // Ask the provider for its catalog and keep ONLY IDs ending in the free suffix.
+    try {
+      const r = await httpJson(`${p.baseUrl}${p.modelsPath}`, { headers: authHeaders(id) });
+      if (r.ok && r.json && Array.isArray(r.json.data)) {
+        const suffixes = p.freeSuffix || ['-free'];
+        const free = r.json.data.map((m) => m && m.id).filter((mid) => typeof mid === 'string' && suffixes.some((s) => mid.endsWith(s)));
+        if (free.length) return Array.from(new Set(free));
+      }
+    } catch { /* fall back to the static allowlist */ }
+    return p.freeModels ? Object.keys(p.freeModels) : [];
+  }
   return [];
 }
 
@@ -60,6 +72,11 @@ export async function refreshProviderModels(id) {
 export function providerModels(id) {
   const p = PROVIDERS[id];
   if (p.discoveryMode === 'static' || id === 'opencode_zen') return p.freeModels ? Object.keys(p.freeModels) : [];
+  if (p.discoveryMode === 'openai-free-suffix') {
+    const st = store.getProvider(id);
+    const list = (st && st.models) || [];
+    return list.length ? list : (p.freeModels ? Object.keys(p.freeModels) : []);
+  }
   const st = store.getProvider(id);
   return (st && st.models) || [];
 }

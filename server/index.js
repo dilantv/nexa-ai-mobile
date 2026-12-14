@@ -55,7 +55,7 @@ server.listen(config.port, config.host, async () => {
   }
   // Best-effort: discover OpenRouter free models at startup.
   for (const id of Object.keys(PROVIDERS)) {
-    if (PROVIDERS[id].discoveryMode === 'openrouter-free') {
+    if (PROVIDERS[id].discoveryMode === 'openrouter-free' || PROVIDERS[id].discoveryMode === 'openai-free-suffix') {
       try { const models = await refreshProviderModels(id); console.log(`[providers] ${id}: ${models.length} free models discovered`); }
       catch (e) { console.log(`[providers] ${id}: discovery skipped (${e.message})`); }
     }

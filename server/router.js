@@ -281,6 +281,11 @@ export async function handleApi(req, res, url) {
       store.setProvider(pid, { models, lastCheckedAt: new Date().toISOString() });
     }
     saveProviderSecrets();
+    // When a key is saved, immediately discover the provider's real free models
+    // (e.g. Token Harbor IDs that must end in "-free").
+    if (body.apiKey && PROVIDERS[pid].discoveryMode !== 'static') {
+      try { await refreshProviderModels(pid); } catch { /* keep static fallback */ }
+    }
     store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'provider.secret.set', detail: { provider: pid, hasKey: !!config.providers[pid].apiKey }, ip: clientIp(req) });
     return ok(res, { provider: providerPublicInfo(pid, store.getProvider(pid) || {}) });
   }
