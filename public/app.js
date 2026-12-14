@@ -65,11 +65,12 @@ function renderLogin() {
 
 // ---------------------------------------------------------------- shell
 function renderShell() {
-  const tabs = [
-    ['chat', '💬', 'Chat'], ['agents', '🤖', 'Agents'], ['tasks', '📋', 'Tasks'], ['logs', '📜', 'Logs'],
+  const allTabs = [
+    ['chat', '💬', 'Chat'], ['assistant', '📞', 'Assistant'], ['agents', '🤖', 'Agents'], ['tasks', '📋', 'Tasks'], ['logs', '📜', 'Logs'],
     ['providers', '🔌', 'Providers'], ['memory', '🧠', 'Memory'], ['usage', '📊', 'Usage'],
     ['settings', '⚙️', 'Settings'], ['admin', '🛡️', 'Audit'],
   ];
+  const tabs = allTabs.filter(([id]) => id !== 'assistant' || (S.user && S.user.role === 'admin'));
   document.body.innerHTML = `
     <div class="app">
       <header class="top">
@@ -93,7 +94,7 @@ function renderShell() {
 
 function renderView() {
   const main = $('#main'); if (!main) return;
-  const views = { chat: viewChat, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
+  const views = { chat: viewChat, assistant: viewAssistant, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
   main.innerHTML = '';
   (views[S.view] || viewChat)(main);
   window.scrollTo(0, 0);
@@ -369,6 +370,184 @@ function viewAdmin(main) {
 }
 
 function syncTabs() { $$('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.view === S.view)); }
+
+// ---------------------------------------------------------------- assistant
+function viewAssistant(main) {
+  main.innerHTML = `<div class="card"><h2>Personal Assistant</h2><p class="muted small">Loading…</p></div>`;
+  api('/api/assistant').then((d) => paintAssistant(main, d)).catch((e) => {
+    main.innerHTML = `<div class="card"><h2>Personal Assistant</h2><div class="warnbox">${esc(e.message)}</div></div>`;
+  });
+}
+
+function paintAssistant(main, d) {
+  const s = d.settings, st = d.status;
+  const badge = (ok, label) => `<span class="badge ${ok ? 'ok' : 'bad'}">${esc(label)}</span>`;
+  const openCount = (d.tasks || []).filter((t) => t.status === 'open').length;
+  main.innerHTML = `
+    <div class="card"><div class="row"><h2 style="margin:0">Personal Assistant</h2><div class="spacer"></div>${badge(s.enabled, 'authorized')} ${badge(st.twilio.configured, 'twilio')} ${badge(st.whatsapp.configured, 'whatsapp')} ${badge(st.stt.configured, 'stt')}</div>
+      <p class="muted small">Admin-only. Calls and messages stay off until you explicitly authorize and verify numbers. Paid telephony needs positive daily &amp; monthly limits.</p>
+      ${s.enabled
+        ? `<button class="btn small danger" id="pa_deactivate">Deactivate</button>`
+        : `<label>Type: ACTIVATE PERSONAL ASSISTANT</label><input id="pa_confirm" placeholder="ACTIVATE PERSONAL ASSISTANT">
+           <label class="row small" style="margin-top:8px"><input type="checkbox" id="pa_paid" style="width:auto"> I understand Twilio calls are paid and will set spend limits</label>
+           <div style="height:8px"></div><button class="btn primary" id="pa_activate">Activate</button>`}
+    </div>
+
+    <div class="card"><h2>Settings</h2>
+      <div class="grid two">
+        <div><label>Primary caller ID</label><input id="pa_caller" placeholder="${esc(s.primaryCallerId || 'not set')}"></div>
+        <div><label>Destination (2nd mobile)</label><input id="pa_dest" placeholder="${esc(s.destinationNumber || 'not set')}"></div>
+        <div><label>WhatsApp number</label><input id="pa_wa" placeholder="${esc(s.whatsappNumber || 'not set')}"></div>
+        <div><label>Timezone</label><input id="pa_tz" value="${esc(s.schedule.timezone)}"></div>
+        <div><label>Morning briefing</label><input id="pa_brief" value="${esc(s.schedule.briefing)}"></div>
+        <div><label>Evening review</label><input id="pa_evening" value="${esc(s.schedule.evening)}"></div>
+        <div><label>Follow-up</label><input id="pa_follow" value="${esc(s.schedule.followUp)}"></div>
+        <div><label>Quiet hours</label><div class="row"><input id="pa_qs" value="${esc(s.quietHours.start)}"><input id="pa_qe" value="${esc(s.quietHours.end)}"></div></div>
+        <div><label>Language</label><select id="pa_lang">${['en-US', 'fr-FR', 'ar-SA'].map(function (l) { return '<option value="' + l + '"' + (l === s.language ? ' selected' : '') + '>' + l + '</option>'; }).join('')}</select></div>
+        <div><label>Voice</label><input id="pa_voice" value="${esc(s.voice)}"></div>
+        <div><label>Max call seconds</label><input id="pa_max" type="number" value="${s.maxCallSeconds}"></div>
+        <div><label>Daily limit USD</label><input id="pa_daily" type="number" step="0.01" value="${s.limits.dailyUsd}"></div>
+        <div><label>Monthly limit USD</label><input id="pa_monthly" type="number" step="0.01" value="${s.limits.monthlyUsd}"></div>
+      </div>
+      <label class="row" style="margin-top:10px"><input type="checkbox" id="pa_calls" ${s.callsEnabled ? 'checked' : ''} style="width:auto"> enable phone calls</label>
+      <label class="row"><input type="checkbox" id="pa_waen" ${s.whatsappEnabled ? 'checked' : ''} style="width:auto"> enable WhatsApp</label>
+      <div style="height:10px"></div><button class="btn primary" id="pa_save">Save settings</button>
+    </div>
+
+    <div class="card"><h2>Verify numbers</h2>
+      <p class="muted small">Save the number above, then paste it here to receive a code. Destination: ${s.destinationVerified ? 'verified' : 'not verified'} · WhatsApp: ${s.whatsappVerified ? 'verified' : 'not verified'}.</p>
+      <input id="pa_vnum" placeholder="+33612345678">
+      <div class="row" style="margin-top:8px"><select id="pa_vchan" style="max-width:170px"><option value="sms">SMS (Twilio)</option><option value="whatsapp">WhatsApp</option></select><button class="btn small" id="pa_vstart">Send code</button></div>
+      <div class="row" style="margin-top:8px"><input id="pa_vcode" placeholder="6-digit code"><button class="btn small primary" id="pa_vconfirm">Confirm</button></div>
+      <div id="pa_vout" class="small muted" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card"><h2>Credentials (server-side only)</h2>
+      <div class="grid two">
+        <div><label>Twilio Account SID</label><input id="pa_tw_sid" placeholder="${st.twilio.configured ? 'configured' : 'not set'}"></div>
+        <div><label>Twilio Auth Token</label><input id="pa_tw_token" type="password" placeholder="••••"></div>
+        <div><label>Twilio From number</label><input id="pa_tw_from" placeholder="+1..."></div>
+        <div><label>WhatsApp token</label><input id="pa_wa_token" type="password" placeholder="••••"></div>
+        <div><label>WhatsApp phone number ID</label><input id="pa_wa_pnid" placeholder="${st.whatsapp.configured ? 'configured' : 'not set'}"></div>
+        <div><label>WhatsApp verify token</label><input id="pa_wa_verify" placeholder="${st.whatsapp.verifyTokenSet ? 'set' : 'not set'}"></div>
+        <div><label>WhatsApp app secret</label><input id="pa_wa_secret" type="password" placeholder="${st.whatsapp.appSecretSet ? 'set' : 'not set'}"></div>
+        <div><label>STT key (Groq Whisper)</label><input id="pa_stt_key" type="password" placeholder="${st.stt.configured ? 'configured' : 'not set'}"></div>
+      </div>
+      <p class="muted small">Stored in data/personal-secrets.json (0600) and never returned to the app.</p>
+      <button class="btn small" id="pa_creds">Save credentials</button>
+    </div>
+
+    <div class="card"><h2>Actions</h2>
+      <div class="row wrap">
+        <button class="btn small" id="pa_preview">Preview briefing</button>
+        <button class="btn small" id="pa_sendbrief">Send briefing now</button>
+        <button class="btn small" id="pa_wasend">Send WhatsApp test</button>
+        <button class="btn small danger" id="pa_call">Call me now (confirm)</button>
+      </div>
+      <div id="pa_out" class="msg agent hidden" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card"><h2>Tasks (${openCount} open)</h2>
+      <div class="row"><input id="pa_title" placeholder="Add a task…"><button class="btn small primary" id="pa_add">Add</button></div>
+      <div style="height:8px"></div>
+      ${(d.tasks || []).slice(0, 12).map(function (t) {
+        return '<div class="kv"><span>' + esc(t.title) + (t.status !== 'open' ? ' <span class="badge">' + esc(t.status) + '</span>' : '') + '</span>' +
+          (t.status === 'open' ? '<button class="btn small" data-done="' + esc(t.id) + '">Done</button>' : '') + '</div>';
+      }).join('') || '<p class="muted small">No tasks yet.</p>'}
+    </div>
+
+    <div class="card"><h2>Calls</h2>${(d.calls || []).length ? (d.calls || []).map(function (c) {
+      return '<div class="kv"><span>' + esc(c.status) + ' · ' + esc(c.reason || '') + ' · ' + (c.durationSec || 0) + 's</span><b>$' + (Number(c.costUsd) || 0).toFixed(3) + '</b></div>';
+    }).join('') : '<p class="muted small">No calls.</p>'}</div>
+
+    <div class="card"><h2>Messages</h2><div class="log" style="max-height:240px">${(d.messages || []).slice(0, 20).map(function (m) {
+      return (m.direction === 'in' ? '← ' : '→ ') + esc(m.channel) + ' ' + esc(String(m.body).slice(0, 120));
+    }).join('\n') || 'none'}</div></div>
+  `;
+  wireAssistant(main);
+}
+
+function wireAssistant(main) {
+  const val = (id) => { const el = $('#' + id); return el ? String(el.value).trim() : ''; };
+  const reload = async () => { try { paintAssistant(main, await api('/api/assistant')); } catch (e) { toast(e.message, true); } };
+  const show = (text) => { const o = $('#pa_out'); if (o) { o.classList.remove('hidden'); o.textContent = text; } };
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.addEventListener('click', fn); };
+
+  on('pa_activate', async () => {
+    try {
+      await api('/api/assistant/authorize', { method: 'POST', body: { confirm: val('pa_confirm'), acknowledgePaid: $('#pa_paid').checked } });
+      toast('Assistant activated'); reload();
+    } catch (e) { toast(e.message, true); }
+  });
+  on('pa_deactivate', async () => {
+    try { await api('/api/assistant/deactivate', { method: 'POST' }); toast('Deactivated'); reload(); } catch (e) { toast(e.message, true); }
+  });
+  on('pa_save', async () => {
+    const body = {
+      callsEnabled: $('#pa_calls').checked, whatsappEnabled: $('#pa_waen').checked,
+      schedule: { timezone: val('pa_tz'), briefing: val('pa_brief'), evening: val('pa_evening'), followUp: val('pa_follow') },
+      quietHours: { start: val('pa_qs'), end: val('pa_qe') },
+      language: $('#pa_lang').value, voice: val('pa_voice'),
+      maxCallSeconds: Number(val('pa_max')),
+      limits: { dailyUsd: Number(val('pa_daily')), monthlyUsd: Number(val('pa_monthly')) },
+    };
+    if (val('pa_caller')) body.primaryCallerId = val('pa_caller');
+    if (val('pa_dest')) body.destinationNumber = val('pa_dest');
+    if (val('pa_wa')) body.whatsappNumber = val('pa_wa');
+    try { await api('/api/assistant/settings', { method: 'POST', body }); toast('Settings saved'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_creds', async () => {
+    const body = { twilio: {}, whatsapp: {}, stt: {} };
+    if (val('pa_tw_sid')) body.twilio.accountSid = val('pa_tw_sid');
+    if (val('pa_tw_token')) body.twilio.authToken = val('pa_tw_token');
+    if (val('pa_tw_from')) body.twilio.fromNumber = val('pa_tw_from');
+    if (val('pa_wa_token')) body.whatsapp.token = val('pa_wa_token');
+    if (val('pa_wa_pnid')) body.whatsapp.phoneNumberId = val('pa_wa_pnid');
+    if (val('pa_wa_verify')) body.whatsapp.verifyToken = val('pa_wa_verify');
+    if (val('pa_wa_secret')) body.whatsapp.appSecret = val('pa_wa_secret');
+    if (val('pa_stt_key')) body.stt.apiKey = val('pa_stt_key');
+    try { await api('/api/assistant/credentials', { method: 'POST', body }); toast('Credentials saved'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_vstart', async () => {
+    try {
+      const r = await api('/api/assistant/verify/start', { method: 'POST', body: { number: val('pa_vnum'), channel: $('#pa_vchan').value } });
+      $('#pa_vout').textContent = r.sent ? `Code sent via ${r.channel}.` : `Not sent: ${r.error || 'unknown'}${r.devCode ? ' — dev code: ' + r.devCode : ''}`;
+    } catch (e) { $('#pa_vout').textContent = e.message; }
+  });
+  on('pa_vconfirm', async () => {
+    try { await api('/api/assistant/verify/confirm', { method: 'POST', body: { number: val('pa_vnum'), code: val('pa_vcode') } }); toast('Number verified'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_preview', async () => {
+    try { const r = await api('/api/assistant/briefing', { method: 'POST', body: { kind: 'morning', deliver: false } }); show(r.text); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_sendbrief', async () => {
+    try { const r = await api('/api/assistant/briefing', { method: 'POST', body: { kind: 'morning', deliver: true } }); show(r.delivered ? `Sent via ${r.channel}: ${r.text}` : `Not delivered (${r.text})`); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_wasend', async () => {
+    try { await api('/api/assistant/whatsapp/send', { method: 'POST', body: { body: 'NEXA test message — WhatsApp integration check.' } }); toast('WhatsApp sent'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_call', async () => {
+    if (!confirm('Place a real outbound call? This may cost money on your Twilio account.')) return;
+    try { await api('/api/assistant/call', { method: 'POST', body: { confirm: true, reason: 'manual-test' } }); toast('Call initiated'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_add', async () => {
+    const title = val('pa_title'); if (!title) return;
+    try { await api('/api/assistant/tasks', { method: 'POST', body: { title } }); toast('Task added'); reload(); }
+    catch (e) { toast(e.message, true); }
+  });
+  main.addEventListener('click', async (e) => {
+    const id = e.target.dataset.done; if (!id) return;
+    try { await api('/api/assistant/tasks/' + id, { method: 'PATCH', body: { status: 'done' } }); toast('Done'); reload(); }
+    catch (err) { toast(err.message, true); }
+  });
+}
 
 // ---------------------------------------------------------------- SSE + loaders
 function connectSSE() {

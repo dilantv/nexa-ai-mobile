@@ -26,6 +26,13 @@ const empty = () => ({
   files: [],          // { id, userId, name, sizeBytes, createdAt } - storage accounting
   policy: {},         // global cost-protection policy (admin only)
   apicatalog: [],     // reserved for the NEXA API Hub (stage 9)
+  // --- NEXA Personal Assistant (stage 4) ---
+  assistantSettings: {},   // { userId: { enabled, callsEnabled, ... } }
+  assistantTasks: [],      // { id, userId, title, status, dueAt, project, priority, ... }
+  assistantCalls: [],      // { id, userId, provider, sid, status, durationSec, summary, ... }
+  assistantMessages: [],   // { id, userId, channel, direction, body, status, ... }
+  assistantVerifications: [], // { id, userId, number, channel, codeHash, expiresAt, ... }
+  assistantNotes: [],      // { id, userId, text, tags, at }
 });
 
 let db = empty();
@@ -216,6 +223,11 @@ export const store = {
     persist();
     return db.settings[userId];
   },
+
+  // ---- generic documents (e.g. assistantSettings keyed by userId) ----
+  getDoc(coll, key) { return db[coll] && db[coll][key]; },
+  setDoc(coll, key, val) { if (!db[coll]) db[coll] = {}; db[coll][key] = val; persist(); return val; },
+  all(coll) { return db[coll] || []; },
 
   // ---- providers (global runtime state) ----
   getProvider(id) { return db.providers[id]; },

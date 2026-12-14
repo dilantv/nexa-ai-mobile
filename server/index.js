@@ -7,8 +7,10 @@ import { flush } from './store.js';
 import { HttpError } from './security.js';
 import { refreshProviderModels } from './providers/adapter.js';
 import { PROVIDERS } from './providers/registry.js';
+import { init as initPersonal } from './personal/index.js';
 
 const boot = bootstrapAdmin();
+initPersonal();
 
 const server = http.createServer(async (req, res) => {
   let url;

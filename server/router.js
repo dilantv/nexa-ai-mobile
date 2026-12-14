@@ -14,6 +14,7 @@ import { assertCan, can, isAdmin, publicRoleInfo, ROLES, USER_STATUS, normaliseR
 import * as users from './users.js';
 import * as quotas from './quotas.js';
 import * as userkeys from './userkeys.js';
+import * as personal from './personal/index.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -146,6 +147,9 @@ export async function handleApi(req, res, url) {
     return ok(res, users.consumeResetToken(body.token, body.password));
   }
 
+  // --- signed provider webhooks (unauthenticated, signature-verified) ---
+  if (p.startsWith('/api/webhooks/')) return personal.handleWebhook(req, res, url);
+
   // --- everything below requires auth ---
   requireAuth(ctx);
   const userId = ctx.user.id;
@@ -153,6 +157,9 @@ export async function handleApi(req, res, url) {
   // general API rate limit
   const rl = rateLimit('api:' + userId, { limit: 300, windowMs: 60_000 });
   if (!rl.allowed) throw new HttpError(429, 'rate limit exceeded', 'RATE_LIMITED');
+
+  // --- NEXA Personal Assistant (admin-only, modular) ---
+  if (p === '/api/assistant' || p.startsWith('/api/assistant/')) return personal.handleApi(req, res, url, ctx);
 
   if (p === '/api/session' && method === 'GET') {
     return ok(res, {
