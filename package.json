@@ -1,0 +1,14 @@
+{
+  "name": "nexa-ai-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NEXA AI MOBILE - mobile-first free-only AI agent platform",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "health": "node scripts/healthcheck.js"
+  }
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0b0f14" />
+<title>NEXA AI MOBILE — offline</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#e8eef7;
+       font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px}
+  .card{max-width:420px;background:linear-gradient(180deg,#151d2b,#1b2536);border:1px solid #233047;
+        border-radius:16px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .dot{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#5b8cff,#8b5bff);
+       display:grid;place-items:center;margin-bottom:12px}
+  h1{font-size:19px;margin:0 0 8px}
+  p{color:#8ea0bb;margin:8px 0}
+  code{background:#0a0e14;border:1px solid #233047;border-radius:6px;padding:1px 5px;font-size:12.5px}
+  button{margin-top:14px;width:100%;padding:12px;border-radius:12px;border:0;font-weight:700;color:#fff;
+         background:linear-gradient(135deg,#5b8cff,#8b5bff)}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="dot">⚡</div>
+    <h1>NEXA AI MOBILE can't reach the server</h1>
+    <p>The device is offline, or the backend URL is not reachable.</p>
+    <p class="small">The backend is a free-tier service and may be asleep or restarted. Provider API keys stay on the server — the app itself holds no secrets.</p>
+    <p class="small">Server URL: <code id="u">(not set)</code></p>
+    <button onclick="location.reload()">Retry</button>
+  </div>
+  <script>
+    try {
+      var x = new XMLHttpRequest();
+      x.open('GET', 'config.json', false); x.send();
+      document.getElementById('u').textContent = JSON.parse(x.responseText).url || '(not set)';
+    } catch (e) {}
+  </script>
+</body>
+</html>
