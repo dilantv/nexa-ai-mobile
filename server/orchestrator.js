@@ -80,8 +80,11 @@ function recordUsage(task, res, ok, extra = {}) {
     userId: task.userId,
     provider: res?.provider || task.provider || 'none',
     model: res?.model || task.model || 'none',
+    // Resource type drives the per-user quota engine (text/image/video_*).
+    resource: extra.resource || res?.resource || 'text',
     inputTokens: res?.usage?.inputTokens || 0,
     outputTokens: res?.usage?.outputTokens || 0,
+    costUsd: Number(res?.costUsd || 0),
     latencyMs: res?.latencyMs || 0,
     ok,
     errorCode: extra.errorCode || null,

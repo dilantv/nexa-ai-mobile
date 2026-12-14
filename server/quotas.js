@@ -193,35 +193,37 @@ export function enforceStorage(userId, incomingBytes) {
 /* ------------------------------------------------------- cost protection */
 
 /**
- * Effective policy. The environment can only make things stricter, never
- * looser: paid usage requires BOTH NEXA_ALLOW_PAID=1 and a positive ceiling,
- * and the persisted policy (admin decision) is what actually gates requests.
+ * Effective policy. The environment is the owner-level master switch: paid
+ * usage needs `NEXA_ALLOW_PAID=1` (container/env) AND a persisted policy with a
+ * positive ceiling (dashboard decision) AND explicit confirmation. Any one of
+ * them missing keeps everything free.
  */
 export function policy() {
   const stored = store.getPolicy();
-  const paidEnabled = !!stored.paidEnabled && !!config.allowPaid ? true : !!stored.paidEnabled;
   const ceiling = Number(stored.monthlyCeilingUsd) || 0;
+  const envOk = !!config.allowPaid;
   return {
-    paidEnabled: paidEnabled && ceiling > 0,
+    paidEnabled: !!stored.paidEnabled && envOk && ceiling > 0,
+    paidSwitchStored: !!stored.paidEnabled,
+    envPaidAllowed: envOk,
     monthlyCeilingUsd: ceiling,
     perUserCeilingUsd: Number(stored.perUserCeilingUsd) || 0,
     providerCeilings: stored.providerCeilings || {},
     paidApprovedBy: stored.paidApprovedBy || null,
     paidApprovedAt: stored.paidApprovedAt || null,
-    envPaidAllowed: !!config.allowPaid,
     updatedAt: stored.updatedAt || null,
   };
 }
 
 /**
  * Change the cost policy. Only admins reach this. Turning paid usage ON demands
- * an explicit confirmation flag and a positive ceiling, so it can never be
- * switched on by accident or by an ordinary user.
+ * a positive ceiling, an explicit confirmation flag and the environment master
+ * switch, so it can never be switched on by accident or by an ordinary user.
  */
 export function setPolicy(actor, patch = {}) {
   const current = policy();
   const next = {
-    paidEnabled: patch.paidEnabled === undefined ? current.paidEnabled : !!patch.paidEnabled,
+    paidEnabled: patch.paidEnabled === undefined ? current.paidSwitchStored : !!patch.paidEnabled,
     monthlyCeilingUsd: patch.monthlyCeilingUsd === undefined ? current.monthlyCeilingUsd : Number(patch.monthlyCeilingUsd),
     perUserCeilingUsd: patch.perUserCeilingUsd === undefined ? current.perUserCeilingUsd : Number(patch.perUserCeilingUsd),
     providerCeilings: patch.providerCeilings || current.providerCeilings,
@@ -244,6 +246,13 @@ export function setPolicy(actor, patch = {}) {
       400,
       'enabling paid usage requires explicit confirmation: send { "paidEnabled": true, "confirm": true }',
       'PAID_NEEDS_CONFIRMATION'
+    );
+  }
+  if (next.paidEnabled && !config.allowPaid) {
+    throw new HttpError(
+      400,
+      'paid usage is disabled at the deployment level. Set NEXA_ALLOW_PAID=1 in the environment first, then enable it here.',
+      'PAID_DISABLED_BY_ENV'
     );
   }
   store.setPolicy({

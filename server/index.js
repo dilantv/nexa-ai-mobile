@@ -3,6 +3,7 @@ import http from 'node:http';
 import { config } from './config.js';
 import { handleApi, serveStatic } from './router.js';
 import { bootstrapAdmin } from './auth.js';
+import { flush } from './store.js';
 import { HttpError } from './security.js';
 import { refreshProviderModels } from './providers/adapter.js';
 import { PROVIDERS } from './providers/registry.js';
@@ -22,6 +23,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e instanceof HttpError || e.status ? (e.status || 400) : 500;
     const payload = { error: { message: e.message || 'internal error', code: e.code || (status >= 500 ? 'INTERNAL' : 'BAD_REQUEST') } };
+    // Machine-readable extras (quota reset time, ceiling reached, ...).
+    if (e.details) payload.error.details = e.details;
     if (status >= 500) console.error('[error]', e);
     if (!res.headersSent) {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -58,6 +61,12 @@ server.listen(config.port, config.host, async () => {
   console.log('==========================================================');
 });
 
-function shutdown() { console.log('\nshutting down...'); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 2000); }
+function shutdown() {
+  console.log('\nshutting down...');
+  // Flush any debounced write so nothing is lost, then close.
+  try { flush(); } catch {}
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2000);
+}
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

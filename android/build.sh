@@ -1,32 +1,47 @@
 #!/usr/bin/env bash
-# NEXA AI MOBILE - deterministic APK build.
-# Uses Termux-provided (aarch64) aapt2/d8/apksigner + a Python zipalign.
+# NEXA AI MOBILE - deterministic APK build (portable: Termux + CI).
 # Usage:  NEXA_APP_URL="https://your-app.example" bash android/build.sh
+# Env overrides: ANDROID_HOME, ANDROID_JAR, AAPT2, D8, APKSIGNER,
+#                KEYSTORE_BASE64, KEYSTORE_PASSWORD
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$ROOT/.." && pwd)"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
-PLATFORM="$SDK/platforms/android-36/android.jar"
-AAPT2="$(command -v aapt2)"
-D8="$(command -v d8)"
-APKSIGNER="$(command -v apksigner)"
 APP_URL="${NEXA_APP_URL:-}"
 VERSION_NAME="1.0.0"
 VERSION_CODE="1"
 OUT="$ROOT/out"
 DIST="$REPO/dist"
 PKG_DIR="$ROOT/java/ai/nexa/mobile"
+KEYS="$ROOT/keys"
+
+# --- resolve platform android.jar (highest available unless overridden) ---
+PLATFORM="${ANDROID_JAR:-}"
+if [ -z "$PLATFORM" ]; then
+  PLATFORM="$(ls -d "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1 || true)"
+fi
+[ -f "$PLATFORM" ] || { echo "android.jar not found (set ANDROID_JAR or install a platform)"; exit 1; }
+
+# --- resolve tools: env override -> PATH -> SDK build-tools ---
+pick() { # pick <envval> <name> 
+  if [ -n "${1:-}" ]; then echo "$1"; return; fi
+  local p; p="$(command -v "$2" 2>/dev/null || true)"
+  if [ -n "$p" ]; then echo "$p"; return; fi
+  ls "$SDK"/build-tools/*/"$2" 2>/dev/null | sort -V | tail -1 || true
+}
+AAPT2="$(pick "${AAPT2:-}" aapt2)"
+D8="$(pick "${D8:-}" d8)"
+APKSIGNER="$(pick "${APKSIGNER:-}" apksigner)"
 
 echo "==> toolchain"
-echo "    aapt2:     $AAPT2"
-echo "    d8:        $D8"
-echo "    apksigner: $APKSIGNER"
+echo "    aapt2:     ${AAPT2:-MISSING}"
+echo "    d8:        ${D8:-MISSING}"
+echo "    apksigner: ${APKSIGNER:-MISSING}"
 echo "    platform:  $PLATFORM"
-[ -n "$AAPT2" ] || { echo "aapt2 missing (pkg install aapt2)"; exit 1; }
-[ -n "$D8" ] || { echo "d8 missing (pkg install d8)"; exit 1; }
+[ -n "$AAPT2" ] || { echo "aapt2 missing"; exit 1; }
+[ -n "$D8" ] || { echo "d8 missing"; exit 1; }
 [ -n "$APKSIGNER" ] || { echo "apksigner missing"; exit 1; }
-[ -f "$PLATFORM" ] || { echo "android.jar not found: $PLATFORM"; exit 1; }
 
 rm -rf "$OUT"; mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$DIST" "$PKG_DIR" "$ROOT/assets"
 
@@ -76,28 +91,34 @@ echo "==> d8"
 echo "==> merge dex"
 python3 "$ROOT/tools/add_dex.py" "$OUT/base.apk" "$OUT/dex/classes.dex" "$OUT/unaligned.apk"
 
-# 7. Align (Python zipalign)
+# 7. Align (portable Python zipalign)
 echo "==> zipalign"
 python3 "$ROOT/tools/zipalign.py" "$OUT/unaligned.apk" "$OUT/aligned.apk" 4
 
-# 8. Keystore (generated once, never committed)
-KEYS="$ROOT/keys"
-KS="$KEYS/nexa-release.jks"
-PWFILE="$KEYS/keystore.password"
+# 8. Signing material: CI secret OR locally generated keystore
 ALIAS="nexa"
-if [ ! -f "$KS" ]; then
-  echo "==> generating release keystore"
+if [ -n "${KEYSTORE_BASE64:-}" ]; then
+  echo "==> using keystore from KEYSTORE_BASE64"
   mkdir -p "$KEYS"; chmod 700 "$KEYS"
-  PW="$(head -c 32 /dev/urandom | base64 | tr -d '\n=+/' | cut -c1-28)"
-  printf '%s' "$PW" > "$PWFILE"; chmod 600 "$PWFILE"
-  keytool -genkeypair -v -keystore "$KS" -alias "$ALIAS" \
-    -keyalg RSA -keysize 4096 -validity 10950 \
-    -storepass "$PW" -keypass "$PW" \
-    -dname "CN=NEXA AI MOBILE, O=NEXA, OU=Mobile, C=US" >/dev/null 2>&1
-  echo "    keystore: $KS"
-  echo "    password: $PWFILE   (BACK THIS UP - losing it blocks future updates)"
+  printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYS/ci.jks"
+  KS="$KEYS/ci.jks"
+  PW="${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD required with KEYSTORE_BASE64}"
+else
+  KS="$KEYS/nexa-release.jks"
+  PWFILE="$KEYS/keystore.password"
+  if [ ! -f "$KS" ]; then
+    echo "==> generating release keystore"
+    mkdir -p "$KEYS"; chmod 700 "$KEYS"
+    PW="$(head -c 32 /dev/urandom | base64 | tr -d '\n=+/' | cut -c1-28)"
+    printf '%s' "$PW" > "$PWFILE"; chmod 600 "$PWFILE"
+    keytool -genkeypair -v -keystore "$KS" -alias "$ALIAS" \
+      -keyalg RSA -keysize 4096 -validity 10950 \
+      -storepass "$PW" -keypass "$PW" \
+      -dname "CN=NEXA AI MOBILE, O=NEXA, OU=Mobile, C=US" >/dev/null 2>&1
+    echo "    keystore: $KS  password: $PWFILE (BACK THIS UP)"
+  fi
+  PW="$(cat "$PWFILE")"
 fi
-PW="$(cat "$PWFILE")"
 
 # 9. Sign
 echo "==> apksigner"
@@ -110,7 +131,6 @@ APK="$DIST/nexa-ai-mobile-${VERSION_NAME}.apk"
 
 # 10. Verify
 echo "==> apksigner verify"
-"$APKSIGNER" verify --verbose --print-certs "$APK" | sed -n '1,14p'
-echo
+"$APKSIGNER" verify --verbose --print-certs "$APK" | sed -n '1,8p'
 echo "APK: $APK"
 ls -la "$APK"

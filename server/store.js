@@ -53,20 +53,36 @@ function load() {
 }
 
 let writeTimer = null;
+function writeNow() {
+  const tmp = FILE + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 });
+    fs.renameSync(tmp, FILE);
+  } catch (e) {
+    console.error('[store] persist failed:', e.message);
+  }
+}
+
 export function persist() {
   if (writeTimer) return;
   writeTimer = setTimeout(() => {
     writeTimer = null;
-    const tmp = FILE + '.tmp';
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 });
-      fs.renameSync(tmp, FILE);
-    } catch (e) {
-      console.error('[store] persist failed:', e.message);
-    }
+    writeNow();
   }, 40);
   writeTimer.unref?.();
 }
+
+/** Write any pending change immediately (graceful shutdown, backups, tests). */
+export function flush() {
+  if (writeTimer) {
+    clearTimeout(writeTimer);
+    writeTimer = null;
+  }
+  writeNow();
+  return FILE;
+}
+
+export const dbFile = () => FILE;
 
 export function db_ref() { return db; }
 
@@ -270,11 +286,15 @@ export function spendUsd({ userId = null, month = null } = {}) {
   return Math.round(total * 1e6) / 1e6;
 }
 
-/** Counts usage rows for a user, a resource type and an ISO day (UTC). */
+/** Counts quota-consuming usage rows for a user, resource type and ISO day (UTC). */
 export function usageCount(userId, resource, day) {
   let n = 0;
   for (const row of db.usage) {
     if (row.userId !== userId) continue;
+    // A request that failed on the provider side (missing free capacity, 5xx,
+    // rate limit, timeout) must not eat the user's quota. Abuse is handled by
+    // the rate limiter instead.
+    if (row.ok === false) continue;
     if (resource && (row.resource || 'text') !== resource) continue;
     if (day && String(row.createdAt || '').slice(0, 10) !== day) continue;
     n++;
