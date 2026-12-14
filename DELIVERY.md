@@ -11,7 +11,8 @@
 | Signing | APK Signature Scheme v2 + v3, RSA-4096 |
 | Package | `ai.nexa.mobile` · minSdk 24 · targetSdk 36 |
 | Admin login | `admin` / `AxTSzeV1a4PVjc2uGKWc` (change after first login) |
-| Repo | local git repo (`~/nexa-ai-mobile`, commit `072e8f8`) — **not pushed** (no GitHub auth) |
+| Repo | `https://github.com/dilantv/nexa-ai-mobile` (private) |
+| Release / permanent APK | `https://github.com/dilantv/nexa-ai-mobile/releases/download/v1.0.0/nexa-ai-mobile-1.0.0.apk` |
 | Tests | 19/19 passing |
 
 ## Verified
@@ -31,9 +32,9 @@
 - **Permanent hosting / GitHub repo URL** — both require an account login.
 
 ## Single remaining blocker
-Creating a **GitHub repository** (and any permanent free host) requires authenticated
-account access, which is unavailable here and is an unavoidable login. The app itself
-and the APK are complete and working; only the permanent public home for them is blocked.
+Creating a **permanent free host** for the Node backend requires authenticated account
+access (unavailable here). The repository and APK are now permanent on GitHub; only the
+backend's permanent public home is still pending. The app + APK are complete and working.
 
 ## Next steps (all doable from the phone)
 1. Install the APK, open it, sign in with the admin credentials.

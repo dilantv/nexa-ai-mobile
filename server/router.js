@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, saveProviderSecrets } from './config.js';
-import { store, uid, usageSummary, defaultSettings } from './store.js';
+import { store, uid, usageSummary, defaultSettings, SCHEMA_VERSION } from './store.js';
 import { HttpError, rateLimit, str, idStr, oneOf } from './security.js';
 import { authenticate, createSession, resolveSession, setSessionCookie, clearSessionCookie, isSecure, clientIp, loginRateLimit } from './auth.js';
 import { listAgents, getAgent } from './agents.js';
@@ -10,6 +10,10 @@ import { PROVIDERS, providerPublicInfo, isFreeModel } from './providers/registry
 import { healthCheck, refreshProviderModels, providerModels, candidateList } from './providers/adapter.js';
 import { createTask, approveTask, cancelTask, publicTask, subscribe } from './orchestrator.js';
 import { TOOLS } from './tools.js';
+import { assertCan, can, isAdmin, publicRoleInfo, ROLES, USER_STATUS, normaliseRole } from './rbac.js';
+import * as users from './users.js';
+import * as quotas from './quotas.js';
+import * as userkeys from './userkeys.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -54,7 +58,21 @@ function requireCsrf(ctx) {
   const hdr = ctx.req.headers['x-csrf-token'];
   if (!hdr || hdr !== ctx.session.csrf) throw new HttpError(403, 'invalid or missing CSRF token', 'CSRF');
 }
-function publicUser(u) { return { id: u.id, username: u.username, role: u.role }; }
+function requirePermission(ctx, permission) {
+  requireAuth(ctx);
+  assertCan(ctx.user, permission);
+}
+function publicUser(u) {
+  return {
+    id: u.id,
+    username: u.username,
+    role: normaliseRole(u.role),
+    status: u.status || USER_STATUS.ACTIVE,
+    displayName: (u.profile && u.profile.displayName) || u.username,
+    createdAt: u.createdAt,
+    lastLoginAt: u.lastLoginAt || null,
+  };
+}
 
 // --------------------------------------------------------------------------
 export async function handleApi(req, res, url) {
@@ -89,6 +107,44 @@ export async function handleApi(req, res, url) {
     return ok(res, { ok: true });
   }
 
+  // --- registration (invitation based by default) ---
+  if (p === '/api/auth/registration-info' && method === 'GET') {
+    return ok(res, users.registrationInfo());
+  }
+  if (p === '/api/auth/invite' && method === 'GET') {
+    // Lets the invite page say "this link is valid / expired / revoked" before
+    // the friend types anything. Reveals nothing about the invitee.
+    return ok(res, users.inspectInvite(url.searchParams.get('token') || ''));
+  }
+  if (p === '/api/auth/register' && method === 'POST') {
+    const rl = rateLimit('register:' + clientIp(req), { limit: 6, windowMs: 15 * 60 * 1000 });
+    if (!rl.allowed) throw new HttpError(429, 'too many registration attempts; try again later', 'RATE_LIMITED');
+    const body = await readBody(req);
+    const result = users.register({
+      username: body.username,
+      password: body.password,
+      inviteToken: body.inviteToken || url.searchParams.get('invite') || '',
+      ip: clientIp(req),
+    });
+    // Registration never logs the new account in: an administrator may still
+    // have to approve it.
+    return ok(res, { user: result.user, pendingApproval: result.pendingApproval, registration: users.registrationInfo() });
+  }
+
+  // --- password reset (no SMTP dependency: the owner hands the link over) ---
+  if (p === '/api/auth/reset/request' && method === 'POST') {
+    const rl = rateLimit('reset:' + clientIp(req), { limit: 5, windowMs: 15 * 60 * 1000 });
+    if (!rl.allowed) throw new HttpError(429, 'too many reset requests; try again later', 'RATE_LIMITED');
+    const body = await readBody(req);
+    return ok(res, users.requestPasswordReset(body.username, clientIp(req)));
+  }
+  if (p === '/api/auth/reset/confirm' && method === 'POST') {
+    const rl = rateLimit('resetconfirm:' + clientIp(req), { limit: 10, windowMs: 15 * 60 * 1000 });
+    if (!rl.allowed) throw new HttpError(429, 'too many attempts; try again later', 'RATE_LIMITED');
+    const body = await readBody(req);
+    return ok(res, users.consumeResetToken(body.token, body.password));
+  }
+
   // --- everything below requires auth ---
   requireAuth(ctx);
   const userId = ctx.user.id;
@@ -100,9 +156,13 @@ export async function handleApi(req, res, url) {
   if (p === '/api/session' && method === 'GET') {
     return ok(res, {
       user: publicUser(ctx.user),
+      role: publicRoleInfo(ctx.user),
       csrf: ctx.session.csrf,
       agents: listAgents(),
       settings: store.getSettings(userId),
+      quota: quotas.quotaStatus(userId),
+      cost: quotas.costStatus(userId),
+      registration: users.registrationInfo(),
       freePolicy: { allowUnverifiedFree: config.allowUnverifiedFree, paidFallback: false },
     });
   }
@@ -118,9 +178,10 @@ export async function handleApi(req, res, url) {
     if (provider && PROVIDERS[provider] && model && !isFreeModel(provider, model, providerModels(provider))) {
       throw new HttpError(402, `model "${model}" is not verified free for ${provider}`, 'MODEL_NOT_FREE');
     }
-    // local daily cap
-    const sum = usageSummary(userId);
-    if (sum.todayRequests >= sum.dailyRequestCap) throw new HttpError(429, 'daily request cap reached (protects your free quota)', 'DAILY_CAP');
+    // Server-side quota enforcement. There is no paid fallback: when the limit
+    // is reached the request stops, and the client is told which limit and when
+    // it resets. Provider limits are enforced separately by the adapters.
+    quotas.enforceQuota(userId, quotas.RESOURCE.TEXT);
     const task = createTask(userId, { agent, prompt, provider, model, allowTools: body.allowTools });
     return ok(res, { task: publicTask(task) });
   }
@@ -168,6 +229,9 @@ export async function handleApi(req, res, url) {
     return ok(res, { providers: out });
   }
   if ((m = p.match(/^\/api\/providers\/([^/]+)\/(refresh|health|enable)$/)) && method === 'POST') {
+    // Provider administration is an administrator action: a refresh or a health
+    // probe spends shared free quota, and toggling a provider affects everyone.
+    requirePermission(ctx, 'admin.providers.manage');
     requireCsrf(ctx);
     const pid = idStr(m[1], 'providerId');
     if (!PROVIDERS[pid]) throw new HttpError(404, 'unknown provider');
@@ -189,11 +253,10 @@ export async function handleApi(req, res, url) {
   }
 
   if ((m = p.match(/^\/api\/admin\/providers\/([^/]+)\/secret$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.providers.manage');
     requireCsrf(ctx);
-    if (ctx.user.role !== 'admin') throw new HttpError(403, 'admin only', 'FORBIDDEN');
     const pid = idStr(m[1], 'providerId');
-    if (!PROVIDERS[pid]) throw new HttpError(404, 'unknown provider');
-    const body = await readBody(req);
+    if (!PROVIDERS[pid]) throw new HttpError(404, 'unknown provider');    const body = await readBody(req);
     if (body.apiKey !== undefined) {
       const key = str(body.apiKey, { max: 400, name: 'apiKey' });
       if (key && key.length < 8) throw new HttpError(400, 'api key looks too short');
@@ -251,6 +314,215 @@ export async function handleApi(req, res, url) {
     return ok(res, { tools: Object.values(TOOLS).map((t) => ({ name: t.name, description: t.description, permissions: t.permissions, requiresApproval: !!t.requiresApproval, disabled: !!t.disabled })) });
   }
   if (p === '/api/agents' && method === 'GET') return ok(res, { agents: listAgents() });
+
+  /* ---------------- my account (any authenticated user) ---------------- */
+
+  if (p === '/api/me' && method === 'GET') {
+    return ok(res, {
+      user: publicUser(ctx.user),
+      role: publicRoleInfo(ctx.user),
+      quota: quotas.quotaStatus(userId),
+      cost: quotas.costStatus(userId),
+      sessions: store.list('sessions', userId).length,
+      keys: userkeys.listKeys(userId),
+      usage: usageSummary(userId),
+    });
+  }
+
+  if (p === '/api/me/profile' && method === 'POST') {
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const displayName = str(body.displayName || '', { min: 1, max: 60, name: 'displayName' });
+    store.updateUser(userId, { profile: { ...(ctx.user.profile || {}), displayName } });
+    store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'profile.update', detail: { displayName }, ip: clientIp(req) });
+    return ok(res, { user: publicUser(store.findUserById(userId)) });
+  }
+
+  if (p === '/api/me/password' && method === 'POST') {
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, users.changeOwnPassword(ctx.user, body.currentPassword, body.newPassword));
+  }
+
+  if (p === '/api/me' && method === 'DELETE') {
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const result = users.deleteOwnAccount(ctx.user, body.password);
+    clearSessionCookie(res, isSecure(req));
+    return ok(res, result);
+  }
+
+  if (p === '/api/me/quota' && method === 'GET') return ok(res, quotas.quotaStatus(userId));
+  if (p === '/api/me/cost' && method === 'GET') return ok(res, quotas.costStatus(userId));
+
+  /* ---------------- personal API keys (private per user) ---------------- */
+
+  if (p === '/api/me/keys' && method === 'GET') {
+    return ok(res, { keys: userkeys.listKeys(userId), mode: 'personal', note: 'Personal keys are used only by your account; your provider may charge your own account.' });
+  }
+  if (p === '/api/me/keys' && method === 'POST') {
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const key = userkeys.addKey(userId, {
+      provider: str(body.provider || '', { min: 1, max: 40, name: 'provider' }),
+      apiKey: str(body.apiKey || '', { min: 8, max: 400, name: 'apiKey' }),
+      label: body.label ? String(body.label).slice(0, 60) : '',
+      acknowledgeBilling: body.acknowledgeBilling === true,
+    });
+    return ok(res, { key });
+  }
+  if ((m = p.match(/^\/api\/me\/keys\/([^/]+)$/)) && method === 'DELETE') {
+    requireCsrf(ctx);
+    return ok(res, userkeys.removeKey(userId, idStr(m[1], 'keyId')));
+  }
+
+  /* ------------------------- admin: user management -------------------- */
+
+  if (p === '/api/admin/users' && method === 'GET') {
+    requirePermission(ctx, 'admin.users.read');
+    return ok(res, { users: users.listUsers() });
+  }
+  if (p === '/api/admin/users' && method === 'POST') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const created = users.createUser({
+      username: body.username,
+      password: body.password,
+      role: normaliseRole(body.role || ROLES.USER),
+      status: body.status === USER_STATUS.PENDING ? USER_STATUS.PENDING : USER_STATUS.ACTIVE,
+      createdBy: userId,
+    });
+    store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'admin.user.create', detail: { username: created.username, role: created.role }, ip: clientIp(req) });
+    return ok(res, { user: users.publicUser(created) });
+  }
+  if ((m = p.match(/^\/api\/admin\/users\/([^/]+)\/status$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, users.setStatus(ctx.user, idStr(m[1], 'userId'), oneOf(body.status, [USER_STATUS.ACTIVE, USER_STATUS.SUSPENDED, USER_STATUS.PENDING], 'status')));
+  }
+  if ((m = p.match(/^\/api\/admin\/users\/([^/]+)\/role$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, { user: users.setRole(ctx.user, idStr(m[1], 'userId'), oneOf(body.role, [ROLES.ADMIN, ROLES.USER], 'role')) });
+  }
+  if ((m = p.match(/^\/api\/admin\/users\/([^/]+)\/password$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, users.setPassword(ctx.user, idStr(m[1], 'userId'), body.password));
+  }
+  if ((m = p.match(/^\/api\/admin\/users\/([^/]+)\/quota$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.quotas.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const target = idStr(m[1], 'userId');
+    if (!store.findUserById(target)) throw new HttpError(404, 'user not found');
+    return ok(res, { quota: quotas.setQuota(target, body) });
+  }
+  if ((m = p.match(/^\/api\/admin\/users\/([^/]+)$/)) && method === 'DELETE') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    return ok(res, users.deleteUser(ctx.user, idStr(m[1], 'userId')));
+  }
+
+  /* ------------------------- admin: invitations ------------------------ */
+
+  if (p === '/api/admin/invites' && method === 'GET') {
+    requirePermission(ctx, 'admin.invites.manage');
+    return ok(res, { invites: users.listInvites(), registration: users.registrationInfo() });
+  }
+  if (p === '/api/admin/invites' && method === 'POST') {
+    requirePermission(ctx, 'admin.invites.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    const created = users.createInvite(ctx.user, {
+      role: body.role ? normaliseRole(body.role) : ROLES.USER,
+      expiresInHours: body.expiresInHours,
+      maxUses: body.maxUses,
+      requireApproval: body.requireApproval,
+      note: body.note,
+    });
+    return ok(res, created); // `link` and `token` are shown once, never stored
+  }
+  if ((m = p.match(/^\/api\/admin\/invites\/([^/]+)\/revoke$/)) && method === 'POST') {
+    requirePermission(ctx, 'admin.invites.manage');
+    requireCsrf(ctx);
+    return ok(res, { invite: users.revokeInvite(ctx.user, idStr(m[1], 'inviteId')) });
+  }
+
+  /* --------------------- admin: password reset queue ------------------- */
+
+  if (p === '/api/admin/resets' && method === 'GET') {
+    requirePermission(ctx, 'admin.users.read');
+    return ok(res, { resets: users.listResetRequests() });
+  }
+  if (p === '/api/admin/resets' && method === 'POST') {
+    requirePermission(ctx, 'admin.users.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, users.issueResetToken(ctx.user, idStr(body.userId, 'userId')));
+  }
+
+  /* --------------------- admin: usage, cost, system -------------------- */
+
+  if (p === '/api/admin/usage' && method === 'GET') {
+    requirePermission(ctx, 'admin.quotas.manage');
+    return ok(res, quotas.systemUsage());
+  }
+  if (p === '/api/admin/policy' && method === 'GET') {
+    requirePermission(ctx, 'admin.system.read');
+    return ok(res, { policy: quotas.policy(), cost: quotas.costStatus(), freePolicy: { allowUnverifiedFree: config.allowUnverifiedFree, paidFallback: false } });
+  }
+  if (p === '/api/admin/policy' && method === 'POST') {
+    requirePermission(ctx, 'admin.policy.manage');
+    requireCsrf(ctx);
+    const body = await readBody(req);
+    return ok(res, { policy: quotas.setPolicy(ctx.user, body), cost: quotas.costStatus() });
+  }
+  if (p === '/api/admin/system' && method === 'GET') {
+    requirePermission(ctx, 'admin.system.read');
+    const tasksByState = {};
+    for (const t of store.allOf('tasks')) tasksByState[t.state] = (tasksByState[t.state] || 0) + 1;
+    return ok(res, {
+      status: 'ok',
+      version: '1.0.0',
+      schemaVersion: SCHEMA_VERSION,
+      uptimeSec: Math.round(process.uptime()),
+      memoryMb: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10,
+      node: process.version,
+      counts: {
+        users: store.countUsers(),
+        admins: store.countAdmins(),
+        activeSessions: store.allOf('sessions').length,
+        invitesActive: store
+          .listInvites()
+          .filter((i) => !i.revoked && i.expiresAt > Date.now() && i.uses < i.maxUses).length,
+        personalKeys: store.allOf('userkeys').length,
+        shares: store.allOf('shares').length,
+        storageFiles: store.allOf('files').length,
+      },
+      backgroundJobs: { tasksByState, pendingApprovals: store.allOf('tasks').filter((t) => t.state === 'awaiting_approval').length },
+      providers: Object.keys(PROVIDERS).map((id) => providerPublicInfo(id, store.getProvider(id) || {})),
+      cost: quotas.costStatus(),
+      registration: users.registrationInfo(),
+    });
+  }
+  if (p === '/api/admin/audit' && method === 'GET') {
+    requirePermission(ctx, 'admin.audit.read');
+    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 200));
+    const rows = store
+      .allOf('audit')
+      .slice(-limit)
+      .reverse()
+      .map((r) => {
+        const owner = r.userId ? store.findUserById(r.userId) : null;
+        return { ...r, username: owner ? owner.username : null };
+      });
+    return ok(res, { audit: rows });
+  }
 
   throw new HttpError(404, 'not found');
 }

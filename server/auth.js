@@ -60,6 +60,12 @@ export function authenticate(username, password) {
   const user = store.findUserByUsername(username);
   if (!user) { verifyPassword(password, 'scrypt$16384$8$1$AAAA$AAAA'); return null; } // constant-ish time
   if (!verifyPassword(password, user.passwordHash)) return null;
+  // Status is checked here so a pending or suspended account gets a clear
+  // message instead of a misleading "invalid credentials".
+  const status = user.status || 'active';
+  if (status === 'suspended') throw new HttpError(403, 'this account is suspended', 'ACCOUNT_SUSPENDED');
+  if (status === 'pending') throw new HttpError(403, 'this account is waiting for administrator approval', 'ACCOUNT_PENDING');
+  store.updateUser(user.id, { lastLoginAt: new Date().toISOString() });
   return user;
 }
 
@@ -98,6 +104,13 @@ export function resolveSession(req) {
   if (session.expiresAt < Date.now()) { store.dropSession(session.id); return null; }
   const user = store.findUserById(session.userId);
   if (!user) return null;
+  // Suspended or not-yet-approved accounts lose access immediately, even if a
+  // session cookie is still floating around in a browser.
+  const status = user.status || 'active';
+  if (status !== 'active') {
+    store.dropSession(session.id);
+    return null;
+  }
   return { session, user };
 }
 

@@ -42,6 +42,34 @@ export const config = {
   sessionSecret: process.env.NEXA_SESSION_SECRET || '',
   allowUnverifiedFree: bool(process.env.NEXA_ALLOW_UNVERIFIED_FREE, false),
   sessionTtlMs: Number(process.env.NEXA_SESSION_TTL_MS || 1000 * 60 * 60 * 12),
+
+  // ---- multi-user / invitations ------------------------------------------
+  // 'invite' (default) = only invited friends can register.
+  // 'public'           = open registration (admin must opt in).
+  // 'closed'           = no registration at all.
+  registrationMode: normaliseMode(process.env.NEXA_REGISTRATION_MODE),
+  // New registrations must be approved by an admin before they can sign in.
+  inviteRequiresApproval: bool(process.env.NEXA_INVITE_REQUIRE_APPROVAL, true),
+  inviteTtlHours: Number(process.env.NEXA_INVITE_TTL_HOURS || 168),
+  inviteMaxUses: Number(process.env.NEXA_INVITE_MAX_USES || 1),
+  resetTtlMinutes: Number(process.env.NEXA_RESET_TTL_MINUTES || 60),
+
+  // ---- cost protection (FREE BY DEFAULT) ---------------------------------
+  // Paid usage stays disabled unless the administrator sets NEXA_ALLOW_PAID=1
+  // AND a positive ceiling. Even then, the policy is persisted and audited.
+  allowPaid: bool(process.env.NEXA_ALLOW_PAID, false),
+  monthlyCeilingUsd: Number(process.env.NEXA_MONTHLY_CEILING_USD || 0),
+  perUserCeilingUsd: Number(process.env.NEXA_PER_USER_CEILING_USD || 0),
+
+  // ---- per-user quota defaults (application limits, not provider quotas) --
+  quotaDefaults: {
+    text: num(process.env.NEXA_QUOTA_TEXT_PER_DAY, 50),
+    image: num(process.env.NEXA_QUOTA_IMAGE_PER_DAY, 3),
+    video_real: num(process.env.NEXA_QUOTA_VIDEO_REAL_PER_DAY, 1),
+    video_image: num(process.env.NEXA_QUOTA_VIDEO_IMAGE_PER_DAY, 2),
+    storageMb: num(process.env.NEXA_QUOTA_STORAGE_MB, 500),
+  },
+
   providers: {
     groq: { apiKey: process.env.GROQ_API_KEY || '' },
     openrouter: { apiKey: process.env.OPENROUTER_API_KEY || '' },
@@ -50,6 +78,15 @@ export const config = {
     omniroute: { baseUrl: process.env.OMNIROUTE_BASE_URL || '', apiKey: process.env.OMNIROUTE_API_KEY || '' },
   },
 };
+
+function num(v, d) {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : d;
+}
+function normaliseMode(v) {
+  const m = String(v || 'invite').toLowerCase();
+  return ['invite', 'public', 'closed'].includes(m) ? m : 'invite';
+}
 
 fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
 
