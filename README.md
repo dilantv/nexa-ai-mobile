@@ -104,3 +104,12 @@ See [SECURITY.md](SECURITY.md) and [DEPLOYMENT.md](DEPLOYMENT.md).
 `node --test tests/*.test.js` — 19 tests covering security primitives, the free
 gate, tool permissions, and a full mocked-provider orchestrator run (answer, tool
 call, destructive-approval pause/resume, failure, data separation).
+## ARTEX integration (client only)
+
+NEXA can act as a **client** of a self-hosted [ARTEX](https://example.com) pentest
+platform: list/create tasks, read status/findings/coverage/outcome, request retests.
+Configure with environment variables (`ARTEX_BASE_URL`, `ARTEX_API_TOKEN`,
+`ARTEX_TIMEOUT_SECONDS`, `ARTEX_ALLOW_INSECURE_LOCALHOST`) **or** the admin-only
+**ARTEX tab → Settings** (stored server-side in `data/artex-secrets.json`, 0600).
+HTTPS is required except for localhost development; the token is never returned to
+the app and never logged. See [docs/ARTEX.md](docs/ARTEX.md).

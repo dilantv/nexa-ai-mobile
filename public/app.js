@@ -23,6 +23,7 @@ const ICONS = {
   usage: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>'),
   admin: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
+  artex: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="2.5"/>'),
 };
 const AGENT_ICONS = {
   researcher: svg('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
@@ -88,10 +89,10 @@ function renderLogin() {
 // ---------------------------------------------------------------- shell
 function renderShell() {
   const allTabs = [
-    ['chat', 'Chat'], ['assistant', 'Assistant'], ['agents', 'Agents'], ['tasks', 'Tasks'], ['logs', 'Logs'],
+    ['chat', 'Chat'], ['assistant', 'Assistant'], ['artex', 'ARTEX'], ['agents', 'Agents'], ['tasks', 'Tasks'], ['logs', 'Logs'],
     ['providers', 'Providers'], ['memory', 'Memory'], ['usage', 'Usage'], ['settings', 'Settings'], ['admin', 'Audit'],
   ];
-  const tabs = allTabs.filter(([id]) => id !== 'assistant' || (S.user && S.user.role === 'admin'));
+  const tabs = allTabs.filter(([id]) => !['assistant', 'artex'].includes(id) || (S.user && S.user.role === 'admin'));
   document.body.innerHTML = `
     <div class="app">
       <header class="top">
@@ -121,7 +122,7 @@ function renderView() {
   const main = document.createElement('main');
   main.id = 'main';
   old.replaceWith(main);
-  const views = { chat: viewChat, assistant: viewAssistant, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
+  const views = { chat: viewChat, assistant: viewAssistant, artex: viewArtex, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
   (views[S.view] || viewChat)(main);
   window.scrollTo(0, 0);
 }
@@ -634,6 +635,115 @@ function wireAssistant(main) {
     const id = e.target.dataset.done; if (!id) return;
     try { await api('/api/assistant/tasks/' + id, { method: 'PATCH', body: { status: 'done' } }); toast('Done'); reload(); }
     catch (err) { toast(err.message, true); }
+  };
+}
+
+// ---------------------------------------------------------------- ARTEX
+function viewArtex(main) {
+  main.innerHTML = `<div class="card"><h2>ARTEX</h2><p class="muted small">Loading…</p></div>`;
+  Promise.all([
+    api('/api/artex/config').catch((e) => ({ error: e.message, config: null })),
+    api('/api/artex/tasks').catch((e) => ({ tasks: [], error: e.message })),
+    api('/api/artex/findings').catch((e) => ({ findings: [], error: e.message })),
+  ]).then(([cfg, tf, ff]) => paintArtex(main, cfg, tf, ff));
+}
+
+function paintArtex(main, cfg, tf, ff) {
+  const c = cfg.config || {};
+  const tasks = tf.tasks || [];
+  const findings = ff.findings || [];
+  const esc2 = esc;
+  main.innerHTML = `
+    <div class="card"><h2>ARTEX — external service</h2>
+      <p class="muted small">NEXA is only a <b>client</b> of your self-hosted ARTEX. It creates tasks, reads status/findings, and requests retests. No exploitation logic lives here.</p>
+      ${cfg.error ? `<div class="warnbox">${esc2(cfg.error)}</div>` : ''}
+      <div class="row wrap" style="margin-top:6px">
+        <span class="badge ${c.configured ? 'ok' : 'bad'}">${c.configured ? 'configured' : 'not configured'}</span>
+        <span class="badge">${esc2(c.baseUrl || 'no URL')}</span>
+        <span class="badge ${c.hasToken ? 'ok' : 'bad'}">${c.hasToken ? 'token set' : 'no token'}</span>
+      </div>
+    </div>
+
+    <div class="card"><h2>Settings</h2>
+      <label>Server base URL (https)</label><input id="ax_url" placeholder="https://artex.example.com" value="${esc2(c.baseUrl || '')}">
+      <label>API token (bearer)</label><input id="ax_token" type="password" autocomplete="off" placeholder="${c.hasToken ? 'token set — paste to replace' : 'paste token'}">
+      <label>Timeout (seconds)</label><input id="ax_timeout" type="number" min="1" max="300" value="${Number(c.timeoutSeconds) || 30}">
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="ax_insecure" ${c.allowInsecureLocalhost ? 'checked' : ''} style="width:auto"> allow plain HTTP for localhost only (development)</label>
+      <p class="muted small">HTTPS is required for non-localhost hosts. The token is stored server-side (0600) and never returned to the app.</p>
+      <div class="row wrap"><button class="btn small" id="ax_test">Test connection</button><button class="btn small primary" id="ax_save">Save</button></div>
+      <div id="ax_cfgout" class="small muted" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card"><h2>Tasks (${tasks.length})</h2>
+      <label>New task name</label><input id="ax_name" placeholder="e.g. weekly-external-scan">
+      <label>Authorized target</label><input id="ax_target" placeholder="e.g. app.example.com (owned by you / written authorization)">
+      <label class="row" style="margin-top:8px"><input type="checkbox" id="ax_auth" style="width:auto"> I confirm this target is owned by me or covered by written authorization</label>
+      <div style="height:8px"></div><button class="btn small primary" id="ax_create">Create task</button>
+      <div style="height:10px"></div>
+      ${tasks.length ? tasks.map((t) => `<div class="kv"><span>${esc2(t.name || '(unnamed)')} · <span class="muted">${esc2(t.target || '')}</span> ${t.id ? '<span class="badge">' + esc2(t.id) + '</span>' : ''}</span>
+        <span class="row"><span class="badge">${esc2(t.status || '?')}</span>
+        <button class="btn small" data-cov="${esc2(t.id)}">Coverage</button>
+        <button class="btn small" data-out="${esc2(t.id)}">Outcome</button>
+        <button class="btn small" data-pause="${esc2(t.id)}">Pause</button>
+        <button class="btn small danger" data-del="${esc2(t.id)}">Delete</button></span></div>`).join('') : '<p class="muted small">No tasks.</p>'}
+    </div>
+
+    <div class="card"><h2>Findings (${findings.length})</h2>
+      ${findings.length ? findings.map((f) => `<div class="kv"><span>${esc2(f.title || '(untitled)')} ${f.id ? '<span class="badge">' + esc2(f.id) + '</span>' : ''}</span>
+        <span class="row"><span class="badge ${/crit|high/i.test(f.severity || '') ? 'bad' : ''}">${esc2(f.severity || '?')}</span>
+        <span class="badge">${esc2(f.status || '?')}</span>
+        <select data-fsev="${esc2(f.id)}" style="max-width:150px">
+          ${['open', 'triaged', 'in_progress', 'fixed', 'false_positive'].map((s) => '<option value="' + s + '"' + (s === f.status ? ' selected' : '') + '>' + s + '</option>').join('')}
+        </select>
+        <button class="btn small" data-fupdate="${esc2(f.id)}">Update</button>
+        <button class="btn small primary" data-retest="${esc2(f.id)}">Retest</button></span></div>`).join('') : '<p class="muted small">No findings.</p>'}
+    </div>
+
+    <div class="card"><h2>Result</h2><div id="ax_out" class="log" style="max-height:340px">—</div></div>
+  `;
+  wireArtex(main);
+}
+
+function wireArtex(main) {
+  const val = (id) => { const el = $('#' + id); return el ? String(el.value).trim() : ''; };
+  const reload = () => viewArtex(main);
+  const out = (t) => { const o = $('#ax_out'); if (o) o.textContent = typeof t === 'string' ? t : JSON.stringify(t, null, 2); };
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.addEventListener('click', fn); };
+
+  on('ax_save', async () => {
+    const body = { baseUrl: val('ax_url'), timeoutSeconds: Number(val('ax_timeout')), allowInsecureLocalhost: $('#ax_insecure').checked };
+    if (val('ax_token')) body.apiToken = val('ax_token');
+    try { await api('/api/artex/config', { method: 'POST', body }); toast('ARTEX settings saved'); reload(); }
+    catch (e) { $('#ax_cfgout').textContent = e.message; toast(e.message, true); }
+  });
+  on('ax_test', async () => {
+    $('#ax_cfgout').textContent = 'Testing…';
+    try { const r = await api('/api/artex/test', { method: 'POST' }); $('#ax_cfgout').textContent = `OK · ${r.result.taskCount} task(s) visible` + (r.result.requestId ? ` · req ${r.result.requestId}` : ''); }
+    catch (e) { $('#ax_cfgout').textContent = 'Failed: ' + e.message; }
+  });
+  on('ax_create', async () => {
+    if (val('ax_name') && !$('#ax_auth').checked) { toast('Tick the authorization confirmation first', true); return; }
+    if (!confirm('Create this ARTEX task? Confirm the target is owned by you or covered by written authorization.')) return;
+    try {
+      const r = await api('/api/artex/tasks', { method: 'POST', body: { name: val('ax_name'), target: val('ax_target'), authorized: true } });
+      out({ created: r.task }); toast('Task created'); reload();
+    } catch (e) { toast(e.message, true); out(e.message); }
+  });
+
+  main.onclick = async (e) => {
+    const d = e.target.dataset;
+    try {
+      if (d.pause) { await api('/api/artex/tasks/' + d.pause + '/pause', { method: 'POST' }); toast('Paused'); reload(); }
+      else if (d.del) { if (confirm('Delete this ARTEX task?')) { await api('/api/artex/tasks/' + d.del, { method: 'DELETE' }); toast('Deleted'); reload(); } }
+      else if (d.cov) { out(await api('/api/artex/tasks/' + d.cov + '/coverage')); }
+      else if (d.out) { out(await api('/api/artex/tasks/' + d.out + '/outcome')); }
+      else if (d.retest) { await api('/api/artex/findings/' + d.retest + '/retest', { method: 'POST' }); toast('Retest requested'); reload(); }
+      else if (d.fupdate) {
+        const sel = main.querySelector('[data-fsev="' + d.fupdate + '"]');
+        await api('/api/artex/findings/' + d.fupdate, { method: 'PATCH', body: { fields: { status: sel.value } } });
+        toast('Finding updated'); reload();
+      }
+    } catch (err) { toast(err.message, true); }
   };
 }
 

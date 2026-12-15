@@ -104,6 +104,14 @@ export const config = {
       perMessageUsd: Number(process.env.NEXA_WA_MESSAGE_USD || 0),
     },
   },
+
+  // ARTEX (external self-hosted pentest platform). CLIENT ONLY.
+  artex: {
+    baseUrl: process.env.ARTEX_BASE_URL || '',
+    apiToken: process.env.ARTEX_API_TOKEN || '',
+    timeoutSeconds: Number(process.env.ARTEX_TIMEOUT_SECONDS || 30),
+    allowInsecureLocalhost: bool(process.env.ARTEX_ALLOW_INSECURE_LOCALHOST, false),
+  },
 };
 
 function num(v, d) {
@@ -165,6 +173,24 @@ export function savePersonalSecrets() {
   fs.writeFileSync(PERSONAL_SECRETS_FILE, JSON.stringify(out), { mode: 0o600 });
 }
 loadPersonalSecrets();
+
+// --- ARTEX settings (base URL + bearer token). Server-side, 0600, never returned. ---
+const ARTEX_SECRETS_FILE = path.join(config.dataDir, 'artex-secrets.json');
+export function loadArtexSecrets() {
+  try {
+    if (!fs.existsSync(ARTEX_SECRETS_FILE)) return;
+    const j = JSON.parse(fs.readFileSync(ARTEX_SECRETS_FILE, 'utf8'));
+    if (j.baseUrl) config.artex.baseUrl = String(j.baseUrl);
+    if (j.apiToken) config.artex.apiToken = String(j.apiToken);
+    if (Number.isFinite(Number(j.timeoutSeconds))) config.artex.timeoutSeconds = Number(j.timeoutSeconds);
+    if (typeof j.allowInsecureLocalhost === 'boolean') config.artex.allowInsecureLocalhost = j.allowInsecureLocalhost;
+  } catch (e) { console.error('[config] failed to load ARTEX secrets:', e.message); }
+}
+export function saveArtexSecrets() {
+  const { baseUrl, apiToken, timeoutSeconds, allowInsecureLocalhost } = config.artex;
+  fs.writeFileSync(ARTEX_SECRETS_FILE, JSON.stringify({ baseUrl, apiToken, timeoutSeconds, allowInsecureLocalhost }), { mode: 0o600 });
+}
+loadArtexSecrets();
 
 // Persisted runtime secret (session secret) so sessions survive restarts.
 export function getOrCreateSecret(name) {

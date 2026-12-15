@@ -15,6 +15,7 @@ import * as users from './users.js';
 import * as quotas from './quotas.js';
 import * as userkeys from './userkeys.js';
 import * as personal from './personal/index.js';
+import * as artex from './artex/routes.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -160,6 +161,9 @@ export async function handleApi(req, res, url) {
 
   // --- NEXA Personal Assistant (admin-only, modular) ---
   if (p === '/api/assistant' || p.startsWith('/api/assistant/')) return personal.handleApi(req, res, url, ctx);
+
+  // --- ARTEX external service client (admin-only, modular) ---
+  if (p === '/api/artex' || p.startsWith('/api/artex/')) return artex.handleApi(req, res, url, ctx);
 
   if (p === '/api/session' && method === 'GET') {
     return ok(res, {
