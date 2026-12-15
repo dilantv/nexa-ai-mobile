@@ -68,3 +68,29 @@ test('CRM tools carry the right permission levels', () => {
   assert.equal(TOOLS['crm.delete'].level, 3);
   assert.equal(TOOLS['crm.delete'].requiresApproval, true);
 });
+test('lookup accepts 3CX parameter variants and POST bodies', async () => {
+  crm.createContact(user.id, { name: 'Variant Caller', phone: '+33799887766' });
+  const token = crm.lookupToken();
+  const res1 = fakeRes();
+  const u1 = new URL(`http://x/api/crm/lookup?CallerNumber=799887766&token=${token}`);
+  await crm.handleLookup({ method: 'GET', headers: {}, url: u1 }, res1, u1);
+  assert.equal(JSON.parse(res1.body).displayName, 'Variant Caller');
+  const res2 = fakeRes();
+  const u2 = new URL(`http://x/api/crm/lookup?token=${token}`);
+  await crm.handleLookup({ method: 'POST', headers: {}, url: u2 }, res2, u2, { phone: '+33 7 99 88 77 66' });
+  assert.equal(JSON.parse(res2.body).found, true);
+  const res3 = fakeRes();
+  const u3 = new URL(`http://x/api/crm/lookup?token=${token}`);
+  await crm.handleLookup({ method: 'POST', headers: {}, url: u3 }, res3, u3, { CallerNumber: '799887766' });
+  assert.equal(JSON.parse(res3.body).found, true);
+});
+
+test('recent lookups are recorded', async () => {
+  crm.createContact(user.id, { name: 'Ring Buffer', phone: '+33711223344' });
+  const token = crm.lookupToken();
+  const res = fakeRes(); const u = new URL(`http://x/api/crm/lookup?phone=711223344&token=${token}`);
+  await crm.handleLookup({ method: 'GET', headers: {}, url: u }, res, u);
+  const list = crm.recentLookups();
+  assert.ok(list.length >= 1);
+  assert.equal(list[0].found, true);
+});

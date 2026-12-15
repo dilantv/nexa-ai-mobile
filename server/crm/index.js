@@ -108,6 +108,9 @@ export async function handleApi(req, res, url, ctx) {
     const base = (config.publicUrl || `http://127.0.0.1:${config.port}`).replace(/\/$/, '');
     return json(res, 200, { lookupUrl: `${base}/api/crm/lookup`, token, sample: `${base}/api/crm/lookup?phone=%CallerNumber%&token=${token}`, stages: STAGES, count: store.count('contacts', userId) });
   }
+  if (p === '/lookups' && method === 'GET') {
+    return json(res, 200, { lookups: recentLookups() });
+  }
   if (p === '/' && method === 'POST') {
     requireCsrf(ctx);
     const body = await readJson(req);
@@ -146,11 +149,37 @@ export async function handleApi(req, res, url, ctx) {
 }
 
 // Public (token-protected) endpoint for 3CX inbound-call contact lookup.
-export function handleLookup(req, res, url) {
-  const token = url.searchParams.get('token') || req.headers['x-nexa-token'] || '';
-  if (!safeEqual(token, lookupToken())) return json(res, 403, { found: false, error: 'invalid token' });
-  const phone = url.searchParams.get('phone') || url.searchParams.get('%CallerNumber%') || '';
+// Accepts GET or POST and several parameter spellings, because 3CX templates
+// differ (`phone`, `CallerNumber`, `%CallerNumber%`, custom field names…).
+const LOOKUPS = [];
+function recordLookup(entry) { LOOKUPS.unshift(entry); if (LOOKUPS.length > 25) LOOKUPS.pop(); }
+export function recentLookups() { return LOOKUPS.slice(); }
+
+const PHONE_KEYS = ['phone', 'number', 'caller', 'callernumber', 'caller_number', 'phonenumber', 'phone_number', 'from', '%callernumber%', 'callerid', 'caller_id'];
+function pickPhone(url, body) {
+  for (const k of PHONE_KEYS) {
+    const v = url.searchParams.get(k) || (body && body[k]);
+    if (v) return String(v);
+  }
+  if (body && typeof body === 'object') { const first = Object.values(body).find((v) => typeof v === 'string' && /\d{6,}/.test(v)); if (first) return String(first); }
+  for (const [, v] of url.searchParams) { if (/\d{6,}/.test(v) && !/^[a-f0-9]{16,}$/i.test(v)) return v; }
+  return '';
+}
+export async function handleLookup(req, res, url, preBody) {
+  let body = preBody || null;
+  if (!body && req.method === 'POST') {
+    try { const raw = await readRaw(req); body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch { body = {}; }
+  }
+  const token = url.searchParams.get('token') || req.headers['x-nexa-token'] || (body && body.token) || '';
+  const phone = pickPhone(url, body);
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+  if (!safeEqual(token, lookupToken())) {
+    recordLookup({ at: new Date().toISOString(), ok: false, reason: 'bad_token', phone: normPhone(phone), ip });
+    return json(res, 403, { found: false, error: 'invalid token' });
+  }
   const c = findByPhone(phone);
+  recordLookup({ at: new Date().toISOString(), ok: true, found: !!c, phone: normPhone(phone), name: c ? c.name : '', ip });
+  if (!req._nexaNoAudit) store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId: (c && c.userId) || null, action: 'crm.lookup', detail: { found: !!c, phone: normPhone(phone) }, ip });
   return json(res, 200, {
     found: !!c, displayName: c ? (c.name || c.company || phone) : phone,
     name: c ? c.name : '', company: c ? c.company : '', email: c ? c.email : '', stage: c ? c.stage : '',

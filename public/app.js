@@ -808,11 +808,15 @@ function wireArtex(main) {
 // ---------------------------------------------------------------- CRM
 function viewCrm(main) {
   main.innerHTML = `<div class="card"><h2>CRM</h2><p class="muted small">Loading…</p></div>`;
-  Promise.all([api('/api/crm').catch((e) => ({ contacts: [], error: e.message })), api('/api/crm/meta').catch(() => ({}))])
-    .then(([list, meta]) => paintCrm(main, list, meta));
+  Promise.all([
+    api('/api/crm').catch((e) => ({ contacts: [], error: e.message })),
+    api('/api/crm/meta').catch(() => ({})),
+    api('/api/crm/lookups').catch(() => ({ lookups: [] })),
+  ]).then(([list, meta, lk]) => paintCrm(main, list, meta, lk));
 }
-function paintCrm(main, list, meta) {
+function paintCrm(main, list, meta, lk) {
   const contacts = list.contacts || [];
+  const lookups = (lk && lk.lookups) || [];
   const q = (S.crmQuery || '');
   main.innerHTML = `
     <div class="card"><h2>CRM — contacts &amp; leads</h2>
@@ -843,6 +847,12 @@ function paintCrm(main, list, meta) {
       <div class="kv"><span>Token</span><b>${esc(meta.token || '')}</b></div>
       <div class="log" style="margin-top:6px">${esc(meta.sample || '')}</div>
       <p class="muted small">3CX request URL: <code>${esc(meta.lookupUrl || '')}?phone=%CallerNumber%&amp;token=${esc(meta.token || '')}</code> → JSON fields: <code>displayName</code>, <code>name</code>, <code>company</code>, <code>email</code>, <code>stage</code>.</p>
+      <div class="row wrap" style="margin-top:8px"><input id="crm_tphone" placeholder="+33612345678" style="flex:1"><button class="btn small primary" id="crm_test">Test lookup</button></div>
+      <div id="crm_testout" class="small muted" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card"><h2>Recent 3CX lookups (${lookups.length})</h2>
+      ${lookups.length ? lookups.map((l) => `<div class="kv"><span>${esc(l.at || '')} · ${esc(l.phone || '')} · ${l.ok ? (l.found ? 'matched ' + esc(l.name || '') : 'no match') : 'rejected (' + esc(l.reason || '') + ')'}</span><b>${esc(l.ip || '')}</b></div>`).join('') : '<p class="muted small">No lookups yet. 3CX calls this URL on an inbound call.</p>'}
     </div>
 
     <div class="card"><h2>Contacts (${contacts.length})</h2>
@@ -863,6 +873,15 @@ function wireCrm(main) {
       await api('/api/crm', { method: 'POST', body: { name: val('crm_name'), company: val('crm_company'), phone: val('crm_phone'), email: val('crm_email'), stage: $('#crm_stage').value, tags: val('crm_tags').split(',').map((s) => s.trim()).filter(Boolean) } });
       toast('Contact saved'); S.crmQuery = ''; reload();
     } catch (e) { toast(e.message, true); }
+  });
+  on('crm_test', async () => {
+    const out = $('#crm_testout'); if (out) out.textContent = 'testing…';
+    try {
+      const u = new URL(meta.lookupUrl); u.searchParams.set('phone', val('crm_tphone')); u.searchParams.set('token', meta.token);
+      const r = await fetch(u.toString()); const j = await r.json();
+      if (out) out.textContent = 'HTTP ' + r.status + ' · ' + JSON.stringify(j);
+      viewCrm(main);
+    } catch (e) { if (out) out.textContent = 'error: ' + e.message; }
   });
   main.onclick = async (e) => {
     const d = e.target.dataset;

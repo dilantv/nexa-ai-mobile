@@ -152,8 +152,8 @@ export async function handleApi(req, res, url) {
     return ok(res, users.consumeResetToken(body.token, body.password));
   }
 
-  // --- public, token-protected: 3CX inbound-call contact lookup ---
-  if (p === '/api/crm/lookup' && method === 'GET') return crm.handleLookup(req, res, url);
+  // --- public, token-protected: 3CX inbound-call contact lookup (GET or POST) ---
+  if (p === '/api/crm/lookup' && (method === 'GET' || method === 'POST')) return crm.handleLookup(req, res, url);
 
   // --- everything below requires auth ---
   requireAuth(ctx);  const userId = ctx.user.id;
