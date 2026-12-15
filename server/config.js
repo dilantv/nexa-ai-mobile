@@ -97,6 +97,8 @@ export const config = {
   // Task engine + voice defaults.
   task: { maxAttempts: Number(process.env.NEXA_TASK_MAX_ATTEMPTS || 3) },
   voice: { language: process.env.NEXA_VOICE_LANG || 'en-US', personality: process.env.NEXA_VOICE_PERSONALITY || 'male-warm-professional' },
+  // Local CRM (contacts/leads) + 3CX contact-lookup token.
+  crm: { token: process.env.NEXA_CRM_TOKEN || '' },
 
   // 3CX (PBX) - the only telephony integration. Control-plane only.
   threecx: {

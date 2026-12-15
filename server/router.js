@@ -19,6 +19,7 @@ import * as artex from './artex/routes.js';
 import * as threecx from './threecx/routes.js';
 import * as master from './master/index.js';
 import * as voice from './voice/index.js';
+import * as crm from './crm/index.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -151,9 +152,11 @@ export async function handleApi(req, res, url) {
     return ok(res, users.consumeResetToken(body.token, body.password));
   }
 
+  // --- public, token-protected: 3CX inbound-call contact lookup ---
+  if (p === '/api/crm/lookup' && method === 'GET') return crm.handleLookup(req, res, url);
+
   // --- everything below requires auth ---
-  requireAuth(ctx);
-  const userId = ctx.user.id;
+  requireAuth(ctx);  const userId = ctx.user.id;
 
   // general API rate limit
   const rl = rateLimit('api:' + userId, { limit: 300, windowMs: 60_000 });
@@ -171,6 +174,9 @@ export async function handleApi(req, res, url) {
   // --- Master agent (plan/delegate) + Voice (TTS/STT) ---
   if (p === '/api/master' || p.startsWith('/api/master/')) return master.handleApi(req, res, url, ctx);
   if (p === '/api/voice' || p.startsWith('/api/voice/')) return voice.handleApi(req, res, url, ctx);
+
+  // --- Local CRM (contacts/leads) ---
+  if (p === '/api/crm' || p.startsWith('/api/crm/')) return crm.handleApi(req, res, url, ctx);
 
   if (p === '/api/session' && method === 'GET') {
     return ok(res, {

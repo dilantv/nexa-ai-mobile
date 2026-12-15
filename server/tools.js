@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { store, uid } from './store.js';
 import { config } from './config.js';
 import { assertSafeUrl, HttpError, str } from './security.js';
+import * as crm from './crm/index.js';
 
 const PREFIX = process.env.PREFIX || '/data/data/com.termux/files/usr';
 const WORKDIR = path.join(config.dataDir, 'workspace');
@@ -63,7 +64,31 @@ export const TOOLS = {
     description: 'Destructively delete a memory by id. args: { id }',
     async run(args, ctx) { return { deleted: store.remove('memory', ctx.userId, String(args?.id || '')) }; },
   },
-  calc: {
+  'crm.search': {
+    name: 'crm.search', level: 1, permissions: ['read'], requiresApproval: false,
+    description: 'Search CRM contacts. args: { query?: string, stage?: string }',
+    async run(args, ctx) {
+      const rows = crm.listContacts(ctx.userId, { q: args?.query || '', stage: args?.stage || '' }).slice(0, 10);
+      return { count: rows.length, items: rows.map((c) => ({ id: c.id, name: c.name, company: c.company, phone: c.phone, stage: c.stage })) };
+    },
+  },
+  'crm.upsert': {
+    name: 'crm.upsert', level: 2, permissions: ['write'], requiresApproval: false,
+    description: 'Create or update a CRM contact by phone. args: { name, phone, company?, email?, stage?, tags? }',
+    async run(args, ctx) {
+      const { contact, created } = crm.upsertByPhone(ctx.userId, {
+        name: args?.name || args?.phone || 'Unknown', phone: args?.phone || '', company: args?.company || '',
+        email: args?.email || '', stage: args?.stage || 'lead', tags: Array.isArray(args?.tags) ? args.tags : [],
+      });
+      return { created, id: contact.id, name: contact.name, phone: contact.phone };
+    },
+  },
+  'crm.delete': {
+    name: 'crm.delete', level: 3, permissions: ['write', 'destructive'], requiresApproval: true,
+    description: 'Delete a CRM contact by id. args: { id }',
+    async run(args, ctx) { return { deleted: crm.removeContact(ctx.userId, String(args?.id || '')) }; },
+  },
+  'calc': {
     name: 'calc', level: 1, permissions: ['read'], requiresApproval: false,
     description: 'Evaluate a basic arithmetic expression. args: { expression }',
     async run(args) {

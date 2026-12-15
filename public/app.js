@@ -36,6 +36,7 @@ const ICONS = {
   threecx: svg('<rect x="3" y="7" width="18" height="12" rx="3"/><path d="M7 3v4M12 3v4M17 3v4M7 13h10"/>'),
   mic: svg('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   briefcase: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>'),
+  crm: svg('<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 8h5M16 12h5M16 16h3"/>'),
 };
 const AGENT_ICONS = {
   master: svg('<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5L6.5 17M12 11.5L17.5 17"/>'),
@@ -105,7 +106,7 @@ function renderLogin() {
 function renderShell() {
   const allTabs = [
     ['chat', 'Chat'], ['assistant', 'Assistant'], ['threecx', '3CX'], ['artex', 'ARTEX'], ['agents', 'Agents'], ['tasks', 'Tasks'], ['logs', 'Logs'],
-    ['providers', 'Providers'], ['memory', 'Memory'], ['usage', 'Usage'], ['settings', 'Settings'], ['admin', 'Audit'],
+    ['providers', 'Providers'], ['crm', 'CRM'], ['memory', 'Memory'], ['usage', 'Usage'], ['settings', 'Settings'], ['admin', 'Audit'],
   ];
   const tabs = allTabs.filter(([id]) => !['assistant', 'artex', 'threecx'].includes(id) || (S.user && S.user.role === 'admin'));
   document.body.innerHTML = `
@@ -137,7 +138,7 @@ function renderView() {
   const main = document.createElement('main');
   main.id = 'main';
   old.replaceWith(main);
-  const views = { chat: viewChat, assistant: viewAssistant, threecx: viewThreeCx, artex: viewArtex, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
+  const views = { chat: viewChat, assistant: viewAssistant, threecx: viewThreeCx, artex: viewArtex, crm: viewCrm, agents: viewAgents, tasks: viewTasks, logs: viewLogs, providers: viewProviders, memory: viewMemory, usage: viewUsage, settings: viewSettings, admin: viewAdmin };
   (views[S.view] || viewChat)(main);
   window.scrollTo(0, 0);
 }
@@ -799,6 +800,80 @@ function wireArtex(main) {
         const sel = main.querySelector('[data-fsev="' + d.fupdate + '"]');
         await api('/api/artex/findings/' + d.fupdate, { method: 'PATCH', body: { fields: { status: sel.value } } });
         toast('Finding updated'); reload();
+      }
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+// ---------------------------------------------------------------- CRM
+function viewCrm(main) {
+  main.innerHTML = `<div class="card"><h2>CRM</h2><p class="muted small">Loading…</p></div>`;
+  Promise.all([api('/api/crm').catch((e) => ({ contacts: [], error: e.message })), api('/api/crm/meta').catch(() => ({}))])
+    .then(([list, meta]) => paintCrm(main, list, meta));
+}
+function paintCrm(main, list, meta) {
+  const contacts = list.contacts || [];
+  const q = (S.crmQuery || '');
+  main.innerHTML = `
+    <div class="card"><h2>CRM — contacts &amp; leads</h2>
+      <p class="muted small">Local, free, per-user. Agents can search (L1) and upsert (L2); deletion needs approval (L3).</p>
+      ${list.error ? `<div class="warnbox">${esc(list.error)}</div>` : ''}
+      <div class="row wrap" style="margin-top:8px">
+        <input id="crm_q" placeholder="Search name / company / phone…" value="${esc(q)}" style="flex:1">
+        <button class="btn small" id="crm_find">Search</button>
+        <span class="badge">${contacts.length} shown</span>
+      </div>
+    </div>
+
+    <div class="card"><h2>Add contact</h2>
+      <div class="grid two">
+        <div><label>Name</label><input id="crm_name" placeholder="Full name"></div>
+        <div><label>Company</label><input id="crm_company"></div>
+        <div><label>Phone</label><input id="crm_phone" placeholder="+33…"></div>
+        <div><label>Email</label><input id="crm_email"></div>
+        <div><label>Stage</label><select id="crm_stage"><option>lead</option><option>contact</option><option>customer</option><option>partner</option><option>other</option></select></div>
+        <div><label>Tags (comma)</label><input id="crm_tags" placeholder="caller,vip"></div>
+      </div>
+      <div style="height:10px"></div><button class="btn primary" id="crm_add">Save contact</button>
+    </div>
+
+    <div class="card"><h2>3CX inbound-call lookup</h2>
+      <p class="muted small">Add this as a <b>custom CRM template</b> in 3CX (Integrations → CRM) so inbound calls show the caller's name. Token-protected.</p>
+      <div class="kv"><span>Lookup URL</span><b>${esc(meta.lookupUrl || '')}</b></div>
+      <div class="kv"><span>Token</span><b>${esc(meta.token || '')}</b></div>
+      <div class="log" style="margin-top:6px">${esc(meta.sample || '')}</div>
+      <p class="muted small">3CX request URL: <code>${esc(meta.lookupUrl || '')}?phone=%CallerNumber%&amp;token=${esc(meta.token || '')}</code> → JSON fields: <code>displayName</code>, <code>name</code>, <code>company</code>, <code>email</code>, <code>stage</code>.</p>
+    </div>
+
+    <div class="card"><h2>Contacts (${contacts.length})</h2>
+      ${contacts.length ? contacts.map((c) => `<div class="kv"><span>${esc(c.name || '(no name)')} · <span class="muted">${esc(c.company || '')} ${esc(c.phone || '')}</span> <span class="badge">${esc(c.stage || '')}</span>${(c.tags || []).map((t) => ' <span class="badge">' + esc(t) + '</span>').join('')}</span>
+        <span class="row"><button class="btn small" data-note="${esc(c.id)}">Note</button><button class="btn small danger" data-cdel="${esc(c.id)}">Delete</button></span></div>`).join('') : '<p class="muted small">No contacts yet.</p>'}
+    </div>
+    <div class="card hidden" id="crm_notes"></div>`;
+  wireCrm(main);
+}
+function wireCrm(main) {
+  const val = (id) => { const el = $('#' + id); return el ? String(el.value).trim() : ''; };
+  const reload = () => viewCrm(main);
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.addEventListener('click', fn); };
+  on('crm_find', () => { S.crmQuery = val('crm_q'); reload(); });
+  on('crm_add', async () => {
+    if (!val('crm_name')) { toast('Name is required', true); return; }
+    try {
+      await api('/api/crm', { method: 'POST', body: { name: val('crm_name'), company: val('crm_company'), phone: val('crm_phone'), email: val('crm_email'), stage: $('#crm_stage').value, tags: val('crm_tags').split(',').map((s) => s.trim()).filter(Boolean) } });
+      toast('Contact saved'); S.crmQuery = ''; reload();
+    } catch (e) { toast(e.message, true); }
+  });
+  main.onclick = async (e) => {
+    const d = e.target.dataset;
+    try {
+      if (d.note) {
+        const text = prompt('Note for this contact:'); if (!text) return;
+        await api('/api/crm/' + d.note + '/notes', { method: 'POST', body: { text } });
+        toast('Note added'); reload();
+      } else if (d.cdel) {
+        if (!confirm('Delete this contact?')) return;
+        await api('/api/crm/' + d.cdel, { method: 'DELETE' }); toast('Deleted'); reload();
       }
     } catch (err) { toast(err.message, true); }
   };

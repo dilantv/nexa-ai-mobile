@@ -33,6 +33,7 @@ const empty = () => ({
   assistantMessages: [],   // { id, userId, channel, direction, body, status, ... }
   assistantVerifications: [], // { id, userId, number, channel, codeHash, expiresAt, ... }
   assistantNotes: [],      // { id, userId, text, tags, at }
+  contacts: [],            // { id, userId, name, company, phone, email, stage, tags[], notes[], createdAt, updatedAt }
 });
 
 let db = empty();
