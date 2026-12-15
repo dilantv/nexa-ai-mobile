@@ -191,6 +191,8 @@ function paintChat() { S.chat.forEach(paintMessage); }
 // Paint a task's final answer/error exactly once, fetching the authoritative
 // task record (the local list is often stale right after completion).
 const PAINTED = new Set();
+const TASK_STATUS = new Map();
+function markStatus(taskId, text) { const el = TASK_STATUS.get(taskId); if (el) el.textContent = text; }
 async function finishTask(taskId, hint) {
   if (!taskId || PAINTED.has(taskId)) return;
   let task = S.tasks.find((t) => t.id === taskId);
@@ -201,9 +203,21 @@ async function finishTask(taskId, hint) {
     if (i >= 0) S.tasks[i] = task; else S.tasks.unshift(task);
   } catch { /* keep whatever we have */ }
   if (S.activeTaskId !== taskId) return;
-  if (task && task.result && task.result.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: task.result.text }); }
-  else if (hint && hint.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: hint.text }); }
-  else if (task && task.error) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: 'Error: ' + task.error.message + (task.error.code ? ` [${task.error.code}]` : '') }); }
+  if (task && task.result && task.result.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: task.result.text }); markStatus(taskId, 'completed'); }
+  else if (hint && hint.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: hint.text }); markStatus(taskId, 'completed'); }
+  else if (task && task.error) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: 'Error: ' + task.error.message + (task.error.code ? ` [${task.error.code}]` : '') }); markStatus(taskId, 'failed'); }
+}
+
+// Fallback poll: SSE can be buffered behind proxies/tunnels, so we also poll the
+// authoritative task until it reaches a terminal state. Guarantees the reply shows.
+async function pollTask(taskId, tries = 120) {
+  for (let i = 0; i < tries; i++) {
+    if (PAINTED.has(taskId)) return;
+    await new Promise((r) => setTimeout(r, 1500));
+    if (PAINTED.has(taskId)) return;
+    try { await finishTask(taskId); } catch { /* retry */ }
+  }
+  markStatus(taskId, 'no response (check Logs)');
 }
 
 async function sendChat() {
@@ -223,10 +237,11 @@ async function sendChat() {
     const r = await api('/api/chat', { method: 'POST', body: { agent, prompt, provider, model: model || null, allowTools } });
     const task = r.task;
     S.activeTaskId = task.id;
-    statusEl.textContent = `task ${task.id} · ${task.state}`;
-    S.chat.push({ kind: 'meta', text: `task ${task.id}` });
+    statusEl.textContent = 'working…';
+    TASK_STATUS.set(task.id, statusEl);
     appendLogBox(task);
     refreshTasks();
+    pollTask(task.id);
   } catch (e) {
     statusEl.textContent = 'error: ' + e.message;
     paintMessage({ kind: 'agent', text: 'Error: ' + e.message + (e.code ? ` [${e.code}]` : '') });

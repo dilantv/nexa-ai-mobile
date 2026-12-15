@@ -228,7 +228,7 @@ export async function handleApi(req, res, url) {
 
   // --- SSE events ---
   if (p === '/api/events' && method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`event: hello\ndata: {"ts":"${new Date().toISOString()}"}\n\n`);
     const unsub = subscribe(userId, (evt) => { try { res.write(`event: task\ndata: ${JSON.stringify(evt)}\n\n`); } catch {} });
     const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
