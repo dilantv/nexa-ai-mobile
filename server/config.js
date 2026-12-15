@@ -76,6 +76,7 @@ export const config = {
     opencode_zen: { apiKey: process.env.OPENCODE_API_KEY || '', enabled: bool(process.env.NEXA_ENABLE_OPENCODE_ZEN, false) },
     tokenharbor: { apiKey: process.env.TOKENHARBOR_API_KEY || '' },
     omniroute: { baseUrl: process.env.OMNIROUTE_BASE_URL || '', apiKey: process.env.OMNIROUTE_API_KEY || '' },
+    google_gemini: { apiKey: process.env.GEMINI_API_KEY || '', enabled: bool(process.env.NEXA_ENABLE_GEMINI, false) },
   },
 
   // NEXA Personal Assistant (stage 4). Paid telephony is OFF by default and
@@ -84,6 +85,18 @@ export const config = {
     enabled: bool(process.env.NEXA_PERSONAL_ENABLED, false),
     testMode: bool(process.env.NEXA_PERSONAL_TEST_MODE, false),
   },
+
+  // Optional search provider for the Research agent (disabled unless configured).
+  search: {
+    baseUrl: process.env.NEXA_SEARCH_URL || '',
+    apiKey: process.env.NEXA_SEARCH_KEY || '',
+    queryParam: process.env.NEXA_SEARCH_QUERY_PARAM || '',
+    headerName: process.env.NEXA_SEARCH_HEADER || '',
+    headerPrefix: process.env.NEXA_SEARCH_PREFIX || '',
+  },
+  // Task engine + voice defaults.
+  task: { maxAttempts: Number(process.env.NEXA_TASK_MAX_ATTEMPTS || 3) },
+  voice: { language: process.env.NEXA_VOICE_LANG || 'en-US', personality: process.env.NEXA_VOICE_PERSONALITY || 'male-warm-professional' },
 
   // 3CX (PBX) - the only telephony integration. Control-plane only.
   threecx: {

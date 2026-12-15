@@ -7,7 +7,7 @@ import fs from 'node:fs';
 
 process.env.NEXA_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nexa-test-'));
 
-const { runTool, TOOLS } = await import('../server/tools.js');
+const { runTool, TOOLS, toolCatalog } = await import('../server/tools.js');
 const { store, uid } = await import('../server/store.js');
 
 const ctx = (allowedTools) => ({ userId: 'u1', taskId: 't1', allowedTools });
@@ -40,4 +40,17 @@ test('memory write then search is namespaced per user', async () => {
 test('destructive memory.delete is flagged for approval', () => {
   assert.equal(TOOLS['memory.delete'].requiresApproval, true);
   assert.ok(TOOLS['memory.delete'].permissions.includes('destructive'));
+});
+
+test('tools carry explicit permission levels; level 3 requires approval', () => {
+  const catalog = toolCatalog();
+  assert.ok(catalog.every((t) => [1, 2, 3].includes(t.level)));
+  assert.equal(TOOLS['file.write'].level, 3);
+  assert.equal(TOOLS['file.write'].requiresApproval, true);
+  assert.equal(TOOLS['memory.read'].level, 1);
+  assert.equal(TOOLS['memory.write'].level, 2);
+});
+
+test('search.web is disabled until a search provider is configured', () => {
+  assert.equal(TOOLS['search.web'].disabled, true);
 });

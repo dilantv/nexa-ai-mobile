@@ -86,8 +86,7 @@ export const PROVIDERS = {
     notes: 'Free $0 allowance (no card). Only model IDs ending in "-free" are ever routed; enable free models in your dashboard first.',
     defaultModel: 'deepseek-v4.1-flash-free',
   },
-  opencode_zen: {
-    id: 'opencode_zen',
+  opencode_zen: {    id: 'opencode_zen',
     name: 'OpenCode Zen',
     baseUrl: 'https://opencode.ai/inference/openai/v1',
     modelsPath: null,
@@ -116,6 +115,21 @@ export const PROVIDERS = {
     notes: 'MIT self-hosted gateway. Free-only mode requires an explicit model allowlist because OmniRoute aggregates many providers.',
     defaultModel: '',
   },
+  google_gemini: {
+    id: 'google_gemini',
+    name: 'Google Gemini (free tier)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    modelsPath: '/models',
+    chatPath: '/chat/completions',
+    authType: 'bearer',
+    docsUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: false,
+    enabledByDefault: false,
+    freeModels: { 'gemini-2.0-flash': {}, 'gemini-2.5-flash': {} },
+    discoveryMode: 'static',
+    notes: 'DISABLED + UNVERIFIED: free-tier limits and model availability must be confirmed in Google AI Studio. Enable with NEXA_ENABLE_GEMINI=1 after adding GEMINI_API_KEY.',
+    defaultModel: 'gemini-2.0-flash',
+  },
 };
 
 export function providerCredential(id) {
@@ -128,6 +142,7 @@ export function providerEnabledByConfig(id) {
   const cred = config.providers[id];
   if (!p || !cred) return false;
   if (id === 'opencode_zen' && cred.enabled === false) return false;
+  if (id === 'google_gemini' && cred.enabled === false) return false;
   if (cred.apiKey) return true;
   if (id === 'omniroute' && cred.baseUrl) return true;
   return false;

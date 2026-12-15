@@ -113,3 +113,12 @@ Configure with environment variables (`ARTEX_BASE_URL`, `ARTEX_API_TOKEN`,
 **ARTEX tab → Settings** (stored server-side in `data/artex-secrets.json`, 0600).
 HTTPS is required except for localhost development; the token is never returned to
 the app and never logged. See [docs/ARTEX.md](docs/ARTEX.md).
+
+## Live agents, voice & task engine (upgrade)
+- **Master agent** — plans, delegates to specialists and aggregates (real execution; see `docs/MASTER_AGENT.md`).
+- **Specialist agents** — researcher, developer, automation, reviewer, **voice**, **business**, general.
+- **Live voice** — free on-device TTS/STT via Termux:API, mic + transcript + barge-in (`docs/VOICE.md`).
+- **Task engine** — `queued/planning/running/paused/succeeded/failed`, retry limit, **pause/resume**, **boot recovery**.
+- **Tool permission levels** — L1 read · L2 reversible · **L3 sensitive → human approval**.
+- **Memory categories** — general / preference / project / instruction / knowledge / summary.
+- **Providers** — Google Gemini added **disabled + unverified**; free-only policy and fallback preserved (see `docs/UPGRADE_AUDIT.md`).

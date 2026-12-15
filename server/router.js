@@ -5,10 +5,10 @@ import { config, saveProviderSecrets } from './config.js';
 import { store, uid, usageSummary, defaultSettings, SCHEMA_VERSION } from './store.js';
 import { HttpError, rateLimit, str, idStr, oneOf } from './security.js';
 import { authenticate, createSession, resolveSession, setSessionCookie, clearSessionCookie, isSecure, clientIp, loginRateLimit } from './auth.js';
-import { listAgents, getAgent } from './agents.js';
+import { listAgents, getAgent, AGENTS } from './agents.js';
 import { PROVIDERS, providerPublicInfo, isFreeModel } from './providers/registry.js';
 import { healthCheck, refreshProviderModels, providerModels, candidateList } from './providers/adapter.js';
-import { createTask, approveTask, cancelTask, publicTask, subscribe } from './orchestrator.js';
+import { createTask, approveTask, cancelTask, pauseTask, resumeTask, publicTask, subscribe } from './orchestrator.js';
 import { TOOLS } from './tools.js';
 import { assertCan, can, isAdmin, publicRoleInfo, ROLES, USER_STATUS, normaliseRole } from './rbac.js';
 import * as users from './users.js';
@@ -17,6 +17,8 @@ import * as userkeys from './userkeys.js';
 import * as personal from './personal/index.js';
 import * as artex from './artex/routes.js';
 import * as threecx from './threecx/routes.js';
+import * as master from './master/index.js';
+import * as voice from './voice/index.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -166,6 +168,10 @@ export async function handleApi(req, res, url) {
   // --- 3CX PBX client (admin-only, modular) ---
   if (p === '/api/threecx' || p.startsWith('/api/threecx/')) return threecx.handleApi(req, res, url, ctx);
 
+  // --- Master agent (plan/delegate) + Voice (TTS/STT) ---
+  if (p === '/api/master' || p.startsWith('/api/master/')) return master.handleApi(req, res, url, ctx);
+  if (p === '/api/voice' || p.startsWith('/api/voice/')) return voice.handleApi(req, res, url, ctx);
+
   if (p === '/api/session' && method === 'GET') {
     return ok(res, {
       user: publicUser(ctx.user),
@@ -184,7 +190,7 @@ export async function handleApi(req, res, url) {
   if (p === '/api/chat' && method === 'POST') {
     requireCsrf(ctx);
     const body = await readBody(req);
-    const agent = oneOf(body.agent || 'general', Object.keys({ researcher: 1, developer: 1, automation: 1, reviewer: 1, general: 1 }), 'agent');
+    const agent = oneOf(body.agent || 'general', Object.keys(AGENTS), 'agent');
     const prompt = str(body.prompt || '', { min: 1, max: 8000, name: 'prompt' });
     const provider = body.provider && body.provider !== 'auto' ? idStr(body.provider, 'provider') : null;
     const model = body.model ? str(body.model, { max: 120, name: 'model' }) : null;
@@ -195,7 +201,9 @@ export async function handleApi(req, res, url) {
     // is reached the request stops, and the client is told which limit and when
     // it resets. Provider limits are enforced separately by the adapters.
     quotas.enforceQuota(userId, quotas.RESOURCE.TEXT);
-    const task = createTask(userId, { agent, prompt, provider, model, allowTools: body.allowTools });
+    const task = agent === 'master'
+      ? master.createMasterTask(userId, { prompt, provider, model })
+      : createTask(userId, { agent, prompt, provider, model, allowTools: body.allowTools });
     return ok(res, { task: publicTask(task) });
   }
 
@@ -224,6 +232,14 @@ export async function handleApi(req, res, url) {
     requireCsrf(ctx);
     const t = cancelTask(userId, idStr(m[1], 'taskId'));
     return ok(res, { task: publicTask(t) });
+  }
+  if ((m = p.match(/^\/api\/tasks\/([^/]+)\/pause$/)) && method === 'POST') {
+    requireCsrf(ctx);
+    return ok(res, { task: publicTask(pauseTask(userId, idStr(m[1], 'taskId'))) });
+  }
+  if ((m = p.match(/^\/api\/tasks\/([^/]+)\/resume$/)) && method === 'POST') {
+    requireCsrf(ctx);
+    return ok(res, { task: publicTask(resumeTask(userId, idStr(m[1], 'taskId'))) });
   }
 
   // --- SSE events ---
@@ -303,7 +319,7 @@ export async function handleApi(req, res, url) {
   if (p === '/api/memory' && method === 'POST') {
     requireCsrf(ctx);
     const body = await readBody(req);
-    const row = { id: uid('mem_'), userId, key: str(body.key || 'note', { max: 120 }), value: str(body.value || '', { min: 1, max: 4000 }), tags: Array.isArray(body.tags) ? body.tags.slice(0, 10).map(String) : [], createdAt: new Date().toISOString() };
+    const row = { id: uid('mem_'), userId, key: str(body.key || 'note', { max: 120 }), value: str(body.value || '', { min: 1, max: 4000 }), category: oneOf(body.category || 'general', ['general', 'preference', 'project', 'instruction', 'knowledge', 'summary'], 'category'), tags: Array.isArray(body.tags) ? body.tags.slice(0, 10).map(String) : [], createdAt: new Date().toISOString() };
     store.insert('memory', row);
     store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'memory.write', detail: { id: row.id }, ip: clientIp(req) });
     return ok(res, { memory: row });
@@ -334,7 +350,7 @@ export async function handleApi(req, res, url) {
   if (p === '/api/audit' && method === 'GET') return ok(res, { audit: store.listAudit(userId, 200) });
 
   if (p === '/api/tools' && method === 'GET') {
-    return ok(res, { tools: Object.values(TOOLS).map((t) => ({ name: t.name, description: t.description, permissions: t.permissions, requiresApproval: !!t.requiresApproval, disabled: !!t.disabled })) });
+    return ok(res, { tools: Object.values(TOOLS).map((t) => ({ name: t.name, level: t.level, description: t.description, permissions: t.permissions, requiresApproval: !!t.requiresApproval, disabled: !!t.disabled })) });
   }
   if (p === '/api/agents' && method === 'GET') return ok(res, { agents: listAgents() });
 

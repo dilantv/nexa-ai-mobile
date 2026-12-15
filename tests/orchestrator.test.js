@@ -29,7 +29,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 
 const { store, uid } = await import('../server/store.js');
-const { createTask, publicTask, approveTask } = await import('../server/orchestrator.js');
+const { createTask, publicTask, approveTask, pauseTask, resumeTask, recoverTasks } = await import('../server/orchestrator.js');
 
 // seed a user
 const user = { id: 'usr_test', username: 'tester', passwordHash: 'x', role: 'admin', createdAt: new Date().toISOString() };
@@ -93,8 +93,7 @@ test('another user cannot see the first user\'s tasks (data separation)', () => 
   assert.ok(store.list('tasks', 'usr_test').length >= 4);
 });
 
-test('orchestrator emits a result event carrying the final answer', async () => {
-  mockMode = 'answer';
+test('orchestrator emits a result event carrying the final answer', async () => {  mockMode = 'answer';
   const { subscribe } = await import('../server/orchestrator.js');
   const seen = [];
   const unsub = subscribe(user.id, (e) => seen.push(e));
@@ -104,4 +103,30 @@ test('orchestrator emits a result event carrying the final answer', async () => 
   const resultEvent = seen.find((e) => e.type === 'result' && e.detail && e.detail.text);
   assert.ok(resultEvent, 'a result event with text was emitted');
   assert.match(resultEvent.detail.text, /mocked free model/);
+});
+
+test('pause then resume a task', async () => {
+  mockMode = 'answer';
+  const task = createTask(user.id, { agent: 'general', prompt: 'pause me' });
+  pauseTask(user.id, task.id);
+  const paused = await waitFor(task.id, ['paused', 'succeeded', 'failed']);
+  assert.equal(paused.state, 'paused', JSON.stringify(paused.error));
+  resumeTask(user.id, task.id);
+  const done = await waitFor(task.id, ['succeeded', 'failed']);
+  assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+});
+
+test('boot recovery parks interrupted tasks as paused', async () => {
+  const row = {
+    id: 'task_interrupted_1', userId: user.id, agent: 'general', agentName: 'General Assistant',
+    prompt: 'was running at crash', provider: null, model: null, allowTools: true, maxSteps: 4, attempts: 1,
+    state: 'running', steps: [], approvals: [], result: null, error: null,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  store.insert('tasks', row);
+  const r = recoverTasks();
+  const after = store.findByIdAny('tasks', 'task_interrupted_1');
+  assert.equal(after.state, 'paused');
+  assert.ok(after.steps.some((s) => s.type === 'interrupted'));
+  assert.ok(r.paused >= 1);
 });

@@ -5,6 +5,7 @@
 // and strict per-user data separation.
 import { EventEmitter } from 'node:events';
 import { store, uid } from './store.js';
+import { config } from './config.js';
 import { getAgent } from './agents.js';
 import { routeChat } from './providers/adapter.js';
 import { runTool, getTool, toolManifest } from './tools.js';
@@ -20,8 +21,10 @@ export function subscribe(userId, cb) {
 function emit(userId, taskId, type, detail) {
   bus.emit('event', { userId, taskId, type, detail, ts: new Date().toISOString() });
 }
+export function emitTaskEvent(userId, taskId, type, detail) { emit(userId, taskId, type, detail); }
 
 const RETRY_BACKOFF_MS = [500, 1500];
+function maxAttempts() { return Math.max(1, Math.min(6, Number(config.task?.maxAttempts) || 3)); }
 
 export function createTask(userId, input) {
   const agent = getAgent(input.agent) || getAgent('general');
@@ -48,8 +51,8 @@ export function createTask(userId, input) {
   store.insert('tasks', task);
   store.audit({ id: uid('aud_'), ts: new Date().toISOString(), userId, action: 'task.create', detail: { taskId: task.id, agent: task.agent }, ip: 'api' });
   emit(userId, task.id, 'state', { state: 'queued' });
-  // run asynchronously
-  queueMicrotask(() => runTask(task.id).catch((e) => failTask(task, e)));
+  // run asynchronously (master tasks use the registered master runner)
+  queueMicrotask(() => runnerFor(task)(task.id).catch((e) => failTask(task, e)));
   return task;
 }
 
@@ -102,7 +105,8 @@ function memoryContext(userId) {
 }
 
 function tryParseToolCall(text) {
-  const m = String(text || '').match(/TOOL_CALL\s+(\{[\s\S]*\})/);
+  const cleaned = String(text || '').replace(/<\/?tool_call>/gi, '');
+  const m = cleaned.match(/TOOL_CALL\s+(\{[\s\S]*\})/);
   if (!m) return null;
   try {
     const obj = JSON.parse(m[1]);
@@ -119,9 +123,10 @@ async function executeLoop(task, messages, startStep = 1, preApproved = null) {
 
   for (; step <= task.maxSteps; step++) {
     if (task.cancelled) return;
+    if (task.paused) { setState(task, 'paused'); log(task, step, 'paused', { at: step }); return; }
 
     let res = null, lastErr = null;
-    for (let attempt = 0; attempt <= RETRY_BACKOFF_MS.length; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts(); attempt++) {
       task.attempts++;
       try {
         log(task, step, 'thinking', { provider: task.provider || 'auto', model: task.model || 'auto', attempt });
@@ -136,9 +141,9 @@ async function executeLoop(task, messages, startStep = 1, preApproved = null) {
       } catch (e) {
         lastErr = e;
         recordUsage(task, { provider: task.provider, model: task.model }, false, { errorCode: e.code });
-        if (e.retryable && attempt < RETRY_BACKOFF_MS.length) {
+        if (e.retryable && attempt < maxAttempts() - 1) {
           log(task, step, 'retry', { attempt, error: e.message });
-          await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS[attempt]));
+          await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)]));
           continue;
         }
         throw e;
@@ -247,10 +252,53 @@ export function cancelTask(userId, taskId) {
   return task;
 }
 
+// Master runner is registered by the master module to avoid an import cycle.
+let masterRunner = null;
+export function setMasterRunner(fn) { masterRunner = fn; }
+function runnerFor(task) { return task.agent === 'master' && masterRunner ? masterRunner : runTask; }
+
+export function pauseTask(userId, taskId) {
+  const task = store.get('tasks', userId, taskId);
+  if (!task) { const e = new Error('task not found'); e.status = 404; throw e; }
+  if (['succeeded', 'failed', 'cancelled'].includes(task.state)) return task;
+  task.paused = true;
+  setState(task, 'paused', { pausedAt: new Date().toISOString() });
+  log(task, (task.steps.length || 0) + 1, 'paused', { message: 'paused by user' });
+  return task;
+}
+
+export function resumeTask(userId, taskId) {
+  const task = store.get('tasks', userId, taskId);
+  if (!task) { const e = new Error('task not found'); e.status = 404; throw e; }
+  if (task.state !== 'paused') { const e = new Error('task is not paused'); e.status = 409; throw e; }
+  task.paused = false;
+  store.update('tasks', userId, task.id, { paused: false });
+  setState(task, 'queued');
+  log(task, (task.steps.length || 0) + 1, 'resumed', { message: 'resumed by user' });
+  queueMicrotask(() => runnerFor(task)(task.id).catch((e) => failTask(task, e)));
+  return task;
+}
+
+// Boot recovery: re-run queued tasks, park interrupted ones as paused/resumable.
+export function recoverTasks() {
+  let resumed = 0, paused = 0;
+  for (const t of store.all('tasks')) {
+    if (['succeeded', 'failed', 'cancelled'].includes(t.state)) continue;
+    if (t.state === 'queued') { resumed++; queueMicrotask(() => runnerFor(t)(t.id).catch((e) => failTask(t, e))); }
+    else if (t.state === 'running' || t.state === 'planning' || t.state === 'awaiting_approval') {
+      const steps = (t.steps || []).concat([{ n: (t.steps?.length || 0) + 1, type: 'interrupted', detail: { message: 'interrupted by application restart' }, at: new Date().toISOString() }]);
+      store.update('tasks', t.userId, t.id, { state: 'paused', steps, paused: true, pausedAt: new Date().toISOString() });
+      paused++;
+    }
+  }
+  if (resumed || paused) console.log(`[orchestrator] recovery: ${resumed} resumed, ${paused} parked as paused`);
+  return { resumed, paused };
+}
+
 export function publicTask(task) {
   return {
-    id: task.id, agent: task.agent, agentName: task.agentName, prompt: task.prompt, state: task.state,
-    provider: task.provider, model: task.model, steps: task.steps, result: task.result, error: task.error,
+    id: task.id, agent: task.agent, agentName: task.agentName, kind: task.kind || 'single', prompt: task.prompt, state: task.state,
+    provider: task.provider, model: task.model, steps: task.steps, plan: task.plan || [], result: task.result, error: task.error,
     approvals: task.approvals, maxSteps: task.maxSteps, attempts: task.attempts,
     createdAt: task.createdAt, updatedAt: task.updatedAt,
   };

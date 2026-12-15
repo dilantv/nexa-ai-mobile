@@ -6,6 +6,15 @@ const S = {
   memory: [], usage: null, audit: [], view: 'chat', chat: [], activeTaskId: null,
   tools: [], busy: false,
 };
+// Voice state (client) — mic/TTS via the server's Termux:API bridge.
+const VOICE = { caps: null, lang: 'en-US', pers: 'male-warm-professional', autoSpeak: false };
+async function loadVoice() {
+  try { const r = await api('/api/voice/status'); VOICE.caps = r.capabilities; VOICE.lang = r.language || VOICE.lang; VOICE.pers = r.personality || VOICE.pers; return r; } catch { return null; }
+}
+async function speakText(text) {
+  if (!text || !VOICE.autoSpeak || !VOICE.caps || !VOICE.caps.tts) return;
+  try { await api('/api/voice/speak', { method: 'POST', body: { text: String(text).slice(0, 800), language: VOICE.lang, personality: VOICE.pers } }); } catch { /* ignore */ }
+}
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,8 +34,13 @@ const ICONS = {
   admin: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
   artex: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="2.5"/>'),
   threecx: svg('<rect x="3" y="7" width="18" height="12" rx="3"/><path d="M7 3v4M12 3v4M17 3v4M7 13h10"/>'),
+  mic: svg('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  briefcase: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>'),
 };
 const AGENT_ICONS = {
+  master: svg('<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5L6.5 17M12 11.5L17.5 17"/>'),
+  voice: svg('<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  business: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>'),
   researcher: svg('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
   developer: svg('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>'),
   automation: svg('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
@@ -147,11 +161,21 @@ function viewChat(main) {
         <span class="muted small">${free.length ? free.length + ' free provider(s) ready' : 'no free provider configured'}</span>
       </div>
       <label>Message</label>
-      <textarea id="prompt" placeholder="Ask anything. Destructive tools will need your approval."></textarea>
+      <textarea id="prompt" placeholder="Ask anything — or use the mic. Destructive tools need your approval."></textarea>
       <div class="row" style="margin-top:10px">
         <button class="btn primary" id="send">Send</button>
         <label class="row small muted" style="margin:0"><input type="checkbox" id="allowTools" checked style="width:auto"> allow tools</label>
       </div>
+      <div class="row wrap" style="margin-top:10px">
+        <button class="btn small primary" id="mic" title="Speak"><span class="i">${ICONS.mic}</span> Speak</button>
+        <button class="btn small" id="vsend">Voice → send</button>
+        <button class="btn small" id="vstop">Stop voice</button>
+        <select id="vlang" style="max-width:120px"><option>en-US</option><option>fr-FR</option><option>ar-SA</option></select>
+        <select id="vpers" style="max-width:190px"></select>
+        <label class="row small" style="margin:0"><input type="checkbox" id="vspeak" checked style="width:auto"> speak replies</label>
+      </div>
+      <div id="vstatus" class="small muted" style="margin-top:6px"></div>
+      <div id="vtranscript" class="log hidden" style="margin-top:6px;max-height:160px"></div>
     </div>
     <div class="card"><h2>Live output</h2><div class="chat" id="chatOut"></div></div>`;
   $('#agentChips').addEventListener('click', (e) => {
@@ -170,6 +194,31 @@ function viewChat(main) {
   };
   $('#prov').addEventListener('change', fillModels);
   fillModels();
+  // ---- voice controls ----
+  loadVoice().then((r) => {
+    if (!r) return;
+    const pv = $('#vpers');
+    if (pv) pv.innerHTML = (r.personalities || []).map((x) => '<option value="' + esc(x.id) + '"' + (x.id === VOICE.pers ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('');
+    const vl = $('#vlang'); if (vl) vl.value = VOICE.lang;
+    const st = $('#vstatus'); if (st) st.textContent = r.capabilities.tts ? (r.capabilities.stt ? 'Voice ready · turn-based (STT→LLM→TTS) with barge-in' : 'TTS ready') : 'Voice unavailable (install Termux:API)';
+  });
+  const vl = $('#vlang'); if (vl) vl.addEventListener('change', () => { VOICE.lang = vl.value; });
+  const pv = $('#vpers'); if (pv) pv.addEventListener('change', () => { VOICE.pers = pv.value; });
+  const vs = $('#vspeak'); if (vs) { VOICE.autoSpeak = vs.checked; vs.addEventListener('change', () => { VOICE.autoSpeak = vs.checked; }); }
+  const listenOnce = async () => {
+    const st = $('#vstatus'); if (st) st.textContent = 'listening…';
+    if (VOICE.caps && !VOICE.caps.stt) { if (st) st.textContent = 'STT unavailable'; return; }
+    try {
+      const r = await api('/api/voice/listen', { method: 'POST', body: { timeout: 15000 } });
+      const tr = $('#vtranscript');
+      if (tr) { tr.classList.remove('hidden'); tr.textContent += (tr.textContent ? '\n' : '') + (r.ok ? ('You: ' + r.text) : ('error: ' + r.error)); }
+      if (st) st.textContent = r.ok ? 'heard you' : 'listening failed';
+      if (r.ok && r.text) { const p = $('#prompt'); if (p) p.value = r.text; }
+    } catch (e) { if (st) st.textContent = 'error: ' + e.message; }
+  };
+  const mic = $('#mic'); if (mic) mic.addEventListener('click', listenOnce);
+  const vsend = $('#vsend'); if (vsend) vsend.addEventListener('click', async () => { await listenOnce(); if ($('#prompt').value) sendChat(); });
+  const vstop = $('#vstop'); if (vstop) vstop.addEventListener('click', async () => { try { await api('/api/voice/stop', { method: 'POST' }); toast('Voice stopped'); } catch { } });
   $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendChat(); });
   paintChat();
   if (!S.chat.length) {
@@ -203,8 +252,8 @@ async function finishTask(taskId, hint) {
     if (i >= 0) S.tasks[i] = task; else S.tasks.unshift(task);
   } catch { /* keep whatever we have */ }
   if (S.activeTaskId !== taskId) return;
-  if (task && task.result && task.result.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: task.result.text }); markStatus(taskId, 'completed'); }
-  else if (hint && hint.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: hint.text }); markStatus(taskId, 'completed'); }
+  if (task && task.result && task.result.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: task.result.text }); markStatus(taskId, 'completed'); speakText(task.result.text); }
+  else if (hint && hint.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: hint.text }); markStatus(taskId, 'completed'); speakText(hint.text); }
   else if (task && task.error) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: 'Error: ' + task.error.message + (task.error.code ? ` [${task.error.code}]` : '') }); markStatus(taskId, 'failed'); }
 }
 
@@ -270,8 +319,7 @@ function renderTaskSteps(el, steps) { if (el) el.innerHTML = steps.map(stepLine)
 // ---------------------------------------------------------------- agents
 function viewAgents(main) {
   main.innerHTML = `<div class="card"><h2>Agents</h2><p class="muted small">Each agent has an explicit tool allowlist. Destructive tools require your approval.</p></div>` +
-    S.agents.map((a) => `<div class="card"><div class="row"><span class="agent-avatar">${AGENT_ICONS[a.id] || ICONS.agents}</span><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>
-      <p class="muted small" style="margin:8px 0">${esc(a.description)}</p>
+    S.agents.map((a) => `<div class="card"><div class="row"><span class="agent-avatar">${AGENT_ICONS[a.id] || ICONS.agents}</span><h2 style="margin:0">${esc(a.name)}</h2><div class="spacer"></div><span class="badge">${a.maxSteps} max steps</span></div>      <p class="muted small" style="margin:8px 0">${esc(a.description)}</p>
       <div class="chips">${a.tools.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>
       <div style="height:10px"></div>
       <button class="btn small primary" data-use="${esc(a.id)}">Use in chat</button></div>`).join('');
@@ -292,10 +340,14 @@ function viewTasks(main) {
       <p style="margin:8px 0 6px">${esc(t.prompt).slice(0, 240)}</p>
       <div class="log" data-steps></div>
       ${t.result ? `<div class="msg agent" style="margin-top:8px">${esc(t.result.text)}</div>` : ''}
+      ${(t.plan && t.plan.length) ? `<div class="small muted" style="margin-top:8px">Plan: ${t.plan.map((s, i) => `${i + 1}. ${esc(s.agentName || s.agent)}`).join(' → ')}</div>` : ''}
       ${t.error ? `<div class="msg agent" style="border-color:#5a2530;margin-top:8px">Error: ${esc(t.error.code)}: ${esc(t.error.message)}</div>` : ''}
       ${(t.approvals || []).filter((a) => a.status === 'pending').map((a) => `<div class="warnbox" style="margin-top:8px">Approval needed: <b>${esc(a.tool)}</b> ${esc(JSON.stringify(a.args))}
         <div style="height:8px"></div><button class="btn small primary" data-approve="${esc(a.id)}">Approve</button> <button class="btn small danger" data-deny="${esc(a.id)}">Deny</button></div>`).join('')}
-      <div style="height:8px"></div><button class="btn small danger" data-cancel="${esc(t.id)}">Cancel</button>
+      <div style="height:8px"></div>
+      ${['running', 'queued', 'planning'].includes(t.state) ? `<button class="btn small" data-pause="${esc(t.id)}">Pause</button> ` : ''}
+      ${t.state === 'paused' ? `<button class="btn small primary" data-resume="${esc(t.id)}">Resume</button> ` : ''}
+      <button class="btn small danger" data-cancel="${esc(t.id)}">Cancel</button>
     </div>`).join('');
   $$('[data-steps]', main).forEach((el, i) => renderTaskSteps(el, S.tasks[i].steps || []));
   $('#reloadTasks').addEventListener('click', () => refreshTasks(true));
@@ -305,6 +357,8 @@ function viewTasks(main) {
       if (e.target.dataset.approve) { await api(`/api/tasks/${t.dataset.task}/approve`, { method: 'POST', body: { approvalId: e.target.dataset.approve, decision: 'approve' } }); toast('Approved'); refreshTasks(true); }
       else if (e.target.dataset.deny) { await api(`/api/tasks/${t.dataset.task}/approve`, { method: 'POST', body: { approvalId: e.target.dataset.deny, decision: 'deny' } }); toast('Denied'); refreshTasks(true); }
       else if (e.target.dataset.cancel) { await api(`/api/tasks/${t.dataset.task}/cancel`, { method: 'POST' }); toast('Cancelled'); refreshTasks(true); }
+      else if (e.target.dataset.pause) { await api(`/api/tasks/${t.dataset.task}/pause`, { method: 'POST' }); toast('Paused'); refreshTasks(true); }
+      else if (e.target.dataset.resume) { await api(`/api/tasks/${t.dataset.task}/resume`, { method: 'POST' }); toast('Resumed'); refreshTasks(true); }
     } catch (err) { toast(err.message, true); }
   });
 }
@@ -390,12 +444,16 @@ function viewMemory(main) {
   main.innerHTML = `<div class="card"><h2>Memory</h2><p class="muted small">Private to your account. Agents can read/write memory; deletion needs approval in tools.</p>
     <label>Key</label><input id="mk" placeholder="e.g. timezone" />
     <label>Value</label><textarea id="mv" placeholder="e.g. CET, prefers concise answers"></textarea>
+    <label>Category</label><select id="mcat">
+      <option value="general">general</option><option value="preference">preference</option><option value="project">project</option>
+      <option value="instruction">instruction</option><option value="knowledge">knowledge</option><option value="summary">summary</option>
+    </select>
     <div style="height:10px"></div><button class="btn primary" id="mAdd">Save memory</button></div>
     <div class="card"><h2>Stored (${S.memory.length})</h2>${S.memory.length ? '' : '<p class="muted small">Empty.</p>'}</div>` +
     S.memory.map((m) => `<div class="card"><div class="row"><b>${esc(m.key)}</b><div class="spacer"></div><button class="btn small danger" data-del="${esc(m.id)}">Delete</button></div>
       <p class="small" style="white-space:pre-wrap;margin:6px 0 0">${esc(m.value)}</p></div>`).join('');
   $('#mAdd').addEventListener('click', async () => {
-    try { await api('/api/memory', { method: 'POST', body: { key: $('#mk').value || 'note', value: $('#mv').value } }); toast('Saved'); await loadMemory(); renderView(); }
+    try { await api('/api/memory', { method: 'POST', body: { key: $('#mk').value || 'note', value: $('#mv').value, category: $('#mcat') ? $('#mcat').value : 'general' } }); toast('Saved'); await loadMemory(); renderView(); }
     catch (e) { toast(e.message, true); }
   });
   main.addEventListener('click', async (e) => {
@@ -439,7 +497,7 @@ function viewSettings(main) {
 function viewAdmin(main) {
   main.innerHTML = `<div class="card"><h2>Audit log</h2><p class="muted small">Append-only trail of security-relevant actions for this account.</p>
     <div class="log" style="max-height:60vh">${S.audit.map((a) => `${new Date(a.ts).toLocaleTimeString()} ${esc(a.action)} ${esc(JSON.stringify(a.detail))}`).join('\n') || 'none'}</div></div>
-    <div class="card"><h2>Tools & permissions</h2>${S.tools.map((t) => `<div class="kv"><span>${esc(t.name)} ${t.requiresApproval ? ' (approval)' : ''}</span><b>${t.disabled ? 'disabled' : esc(t.permissions.join(','))}</b></div>`).join('')}</div>`;
+    <div class="card"><h2>Tools &amp; permissions</h2>${S.tools.map((t) => `<div class="kv"><span>${esc(t.name)} · L${t.level}${t.requiresApproval ? ' (approval)' : ''}</span><b>${t.disabled ? 'disabled' : esc((t.permissions || []).join(','))}</b></div>`).join('')}</div>`;
 }
 
 function syncTabs() { $$('#tabs button').forEach((x) => x.classList.toggle('active', x.dataset.view === S.view)); }
