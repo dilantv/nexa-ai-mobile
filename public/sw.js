@@ -1,5 +1,5 @@
 // NEXA AI MOBILE - minimal service worker (app shell cache).
-const CACHE = 'nexa-shell-v9';
+const CACHE = 'nexa-shell-v10';
 const SHELL = [
   '/', '/index.html', '/app.js', '/styles.css', '/manifest.webmanifest',
   '/assets/branding/icons/nexa-app-icon-192.png',

@@ -83,26 +83,17 @@ export const config = {
   personal: {
     enabled: bool(process.env.NEXA_PERSONAL_ENABLED, false),
     testMode: bool(process.env.NEXA_PERSONAL_TEST_MODE, false),
-    twilio: {
-      accountSid: process.env.TWILIO_ACCOUNT_SID || '',
-      authToken: process.env.TWILIO_AUTH_TOKEN || '',
-      fromNumber: process.env.TWILIO_FROM_NUMBER || '',
-    },
-    whatsapp: {
-      token: process.env.WHATSAPP_TOKEN || '',
-      phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
-      verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || '',
-      appSecret: process.env.WHATSAPP_APP_SECRET || '',
-    },
-    stt: {
-      apiKey: process.env.NEXA_STT_API_KEY || process.env.GROQ_API_KEY || '',
-      model: process.env.NEXA_STT_MODEL || 'whisper-large-v3',
-      baseUrl: process.env.NEXA_STT_BASE_URL || 'https://api.groq.com/openai/v1',
-    },
-    cost: {
-      perMinuteUsd: Number(process.env.NEXA_CALL_PER_MIN_USD || 0.014),
-      perMessageUsd: Number(process.env.NEXA_WA_MESSAGE_USD || 0),
-    },
+  },
+
+  // 3CX (PBX) - the only telephony integration. Control-plane only.
+  threecx: {
+    baseUrl: process.env.THREECX_BASE_URL || '',
+    apiToken: process.env.THREECX_API_TOKEN || '',
+    clientId: process.env.THREECX_CLIENT_ID || '',
+    clientSecret: process.env.THREECX_CLIENT_SECRET || '',
+    department: process.env.THREECX_DEPARTMENT || '',
+    timeoutSeconds: Number(process.env.THREECX_TIMEOUT_SECONDS || 30),
+    allowInsecureLocalhost: bool(process.env.THREECX_ALLOW_INSECURE_LOCALHOST, false),
   },
 
   // ARTEX (external self-hosted pentest platform). CLIENT ONLY.
@@ -149,30 +140,24 @@ export function saveProviderSecrets() {
 }
 loadProviderSecrets();
 
-// --- Personal Assistant credentials (Twilio / WhatsApp / STT) ---
-// Same rule: server-side only, 0600 file, never returned by the API.
-const PERSONAL_SECRETS_FILE = path.join(config.dataDir, 'personal-secrets.json');
-export function loadPersonalSecrets() {
+// --- 3CX settings (base URL + credentials). Server-side, 0600, never returned. ---
+const THREECX_SECRETS_FILE = path.join(config.dataDir, 'threecx-secrets.json');
+export function loadThreeCxSecrets() {
   try {
-    if (!fs.existsSync(PERSONAL_SECRETS_FILE)) return;
-    const j = JSON.parse(fs.readFileSync(PERSONAL_SECRETS_FILE, 'utf8'));
-    for (const group of ['twilio', 'whatsapp', 'stt']) {
-      if (j[group] && config.personal[group]) {
-        for (const [k, v] of Object.entries(j[group])) {
-          if (v !== undefined && v !== null && v !== '') config.personal[group][k] = String(v);
-        }
-      }
+    if (!fs.existsSync(THREECX_SECRETS_FILE)) return;
+    const j = JSON.parse(fs.readFileSync(THREECX_SECRETS_FILE, 'utf8'));
+    for (const k of ['baseUrl', 'apiToken', 'clientId', 'clientSecret', 'department']) {
+      if (j[k]) config.threecx[k] = String(j[k]);
     }
-  } catch (e) { console.error('[config] failed to load personal secrets:', e.message); }
+    if (Number.isFinite(Number(j.timeoutSeconds))) config.threecx.timeoutSeconds = Number(j.timeoutSeconds);
+    if (typeof j.allowInsecureLocalhost === 'boolean') config.threecx.allowInsecureLocalhost = j.allowInsecureLocalhost;
+  } catch (e) { console.error('[config] failed to load 3CX secrets:', e.message); }
 }
-export function savePersonalSecrets() {
-  const out = {};
-  for (const group of ['twilio', 'whatsapp', 'stt']) {
-    out[group] = { ...config.personal[group] };
-  }
-  fs.writeFileSync(PERSONAL_SECRETS_FILE, JSON.stringify(out), { mode: 0o600 });
+export function saveThreeCxSecrets() {
+  const { baseUrl, apiToken, clientId, clientSecret, department, timeoutSeconds, allowInsecureLocalhost } = config.threecx;
+  fs.writeFileSync(THREECX_SECRETS_FILE, JSON.stringify({ baseUrl, apiToken, clientId, clientSecret, department, timeoutSeconds, allowInsecureLocalhost }), { mode: 0o600 });
 }
-loadPersonalSecrets();
+loadThreeCxSecrets();
 
 // --- ARTEX settings (base URL + bearer token). Server-side, 0600, never returned. ---
 const ARTEX_SECRETS_FILE = path.join(config.dataDir, 'artex-secrets.json');

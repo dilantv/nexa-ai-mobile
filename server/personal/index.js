@@ -1,8 +1,8 @@
 // NEXA Personal Assistant - module entry.
 import { startScheduler } from './workflows.js';
-import { handleApi, handleWebhook } from './routes.js';
+import { handleApi } from './routes.js';
 
-export { handleApi, handleWebhook };
+export { handleApi };
 
 let started = false;
 export function init() {
