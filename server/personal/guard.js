@@ -74,8 +74,17 @@ export function assertCallsAllowed(userId, settings) {
   assertSpend(userId, settings, estimateCallCost(settings));
 }
 
-export function assertWhatsAppAllowed(userId, settings) {
+// SIM (on-device) calls cost nothing but still respect activation, verification,
+// opt-out and quiet hours. No spend limits required.
+export function assertSimAllowed(userId, settings) {
   assertActivated(settings);
+  if (!settings.callsEnabled) throw new HttpError(403, 'phone calls are disabled', 'CALLS_DISABLED');
+  if (!settings.destinationNumber || !settings.destinationVerified) throw new HttpError(403, 'destination number is not verified', 'NUMBER_NOT_VERIFIED');
+  if (settings.optOut) throw new HttpError(403, 'recipient has opted out', 'OPT_OUT');
+  if (inQuietHours(settings)) throw new HttpError(403, 'quiet hours are active', 'QUIET_HOURS');
+}
+
+export function assertWhatsAppAllowed(userId, settings) {  assertActivated(settings);
   if (!settings.whatsappEnabled) throw new HttpError(403, 'WhatsApp is disabled', 'WHATSAPP_DISABLED');
   if (!settings.whatsappNumber || !settings.whatsappVerified) throw new HttpError(403, 'WhatsApp number is not verified', 'NUMBER_NOT_VERIFIED');
   if (settings.optOut) throw new HttpError(403, 'recipient has opted out', 'OPT_OUT');

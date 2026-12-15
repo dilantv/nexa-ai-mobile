@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   quietHours: { start: '22:00', end: '07:00' },
   voice: 'Polly.Joanna',
   language: 'en-US',
+  telephonyProvider: 'twilio',
   maxCallSeconds: 300,
   limits: { dailyUsd: 0, monthlyUsd: 0 },
   optOut: false,
@@ -58,6 +59,10 @@ export function saveSettings(userId, patch) {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const LANGS = ['en-US', 'fr-FR', 'ar-SA'];
+function oneOfStr(v, allowed, name) {
+  if (!allowed.includes(v)) throw new HttpError(400, `${name} must be one of: ${allowed.join(', ')}`, 'BAD_VALUE');
+  return v;
+}
 
 export function sanitizePatch(body) {
   const p = {};
@@ -106,6 +111,7 @@ export function sanitizePatch(body) {
     p.language = body.language;
   }
   if (has('voice')) p.voice = String(body.voice || '').slice(0, 60);
+  if (has('telephonyProvider')) p.telephonyProvider = oneOfStr(body.telephonyProvider, ['twilio', 'sim'], 'telephonyProvider');
   if (has('maxCallSeconds')) {
     const n = Math.round(Number(body.maxCallSeconds));
     if (!Number.isFinite(n) || n < 30 || n > 3600) throw new HttpError(400, 'maxCallSeconds must be 30..3600', 'BAD_LIMIT');

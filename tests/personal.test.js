@@ -69,7 +69,7 @@ test('call guard fails closed in the right order', () => {
   assert.throws(() => guard.assertCallsAllowed(user.id, { ...baseSettings(), destinationVerified: false }), (e) => e.code === 'NUMBER_NOT_VERIFIED');
   assert.throws(() => guard.assertCallsAllowed(user.id, { ...baseSettings(), optOut: true }), (e) => e.code === 'OPT_OUT');
   assert.throws(() => guard.assertCallsAllowed(user.id, { ...baseSettings(), quietHours: { start: '00:00', end: '23:59' } }), (e) => e.code === 'QUIET_HOURS');
-  assert.throws(() => guard.assertCallsAllowed(user.id, { ...baseSettings(), quietHours: { start: '00:00', end: '00:01' }, limits: { dailyUsd: 0, monthlyUsd: 0 } }), (e) => e.code === 'SPEND_LIMIT');
+  assert.throws(() => guard.assertCallsAllowed(user.id, { ...baseSettings(), quietHours: { start: '00:00', end: '00:00' }, limits: { dailyUsd: 0, monthlyUsd: 0 } }), (e) => e.code === 'SPEND_LIMIT');
 });
 
 test('Twilio signature verification', () => {
@@ -140,4 +140,26 @@ test('summary counts open/done', () => {
   const s = assistant.buildSummary(user.id, 'day');
   assert.equal(typeof s.open, 'number');
   assert.ok(s.text.includes('summary'));
+});
+
+test('telephony provider validation', () => {
+  assert.equal(sanitizePatch({ telephonyProvider: 'sim' }).telephonyProvider, 'sim');
+  assert.equal(sanitizePatch({ telephonyProvider: 'twilio' }).telephonyProvider, 'twilio');
+  assert.throws(() => sanitizePatch({ telephonyProvider: 'sip' }), /telephonyProvider/);
+});
+
+test('SIM guard needs no spend limits but respects activation/verification/quiet hours', () => {
+  const sim = { ...baseSettings(), quietHours: { start: '00:00', end: '00:00' }, limits: { dailyUsd: 0, monthlyUsd: 0 } };
+  assert.doesNotThrow(() => guard.assertSimAllowed(user.id, sim));
+  assert.throws(() => guard.assertSimAllowed(user.id, { ...sim, callsEnabled: false }), (e) => e.code === 'CALLS_DISABLED');
+  assert.throws(() => guard.assertSimAllowed(user.id, { ...sim, destinationVerified: false }), (e) => e.code === 'NUMBER_NOT_VERIFIED');
+  assert.throws(() => guard.assertSimAllowed(user.id, { ...sim, quietHours: { start: '00:00', end: '23:59' } }), (e) => e.code === 'QUIET_HOURS');
+});
+
+test('SIM gateway capability detection', async () => {
+  const sim = await import('../server/personal/sim.js');
+  const c = sim.capabilities();
+  assert.equal(typeof c.canCall, 'boolean');
+  assert.equal(typeof c.tts, 'boolean');
+  assert.equal(typeof c.stt, 'boolean');
 });

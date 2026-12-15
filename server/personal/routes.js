@@ -9,7 +9,7 @@ import {
   getSettings, saveSettings, sanitizePatch, publicSettings, credentialStatus, e164, maskPhone,
 } from './settings.js';
 import {
-  assertCallsAllowed, assertWhatsAppAllowed, inQuietHours, spendStatus, estimateCallCost,
+  assertCallsAllowed, assertWhatsAppAllowed, assertSimAllowed, assertActivated, inQuietHours, spendStatus, estimateCallCost,
   verifyTwilioSignature, verifyMetaSignature,
 } from './guard.js';
 import { buildBriefing, buildSummary, interpretReply, openTasks } from './assistant.js';
@@ -17,6 +17,7 @@ import { deliverWhatsApp, deliverCall, runBriefing, publicBase } from './workflo
 import * as whatsapp from './whatsapp.js';
 import * as twilio from './twilio.js';
 import * as speech from './speech.js';
+import * as sim from './sim.js';
 
 /* ------------------------------- helpers -------------------------------- */
 function json(res, status, obj) {
@@ -76,6 +77,7 @@ export async function handleApi(req, res, url, ctx) {
       settings: publicSettings(s),
       status: {
         ...credentialStatus(),
+        sim: sim.capabilities(),
         spend: spendStatus(userId),
         estimatedCallUsd: estimateCallCost(s),
         quietHoursActive: inQuietHours(s),
@@ -269,10 +271,35 @@ export async function handleApi(req, res, url, ctx) {
     const body = await readJson(req);
     if (body.confirm !== true) throw new HttpError(400, 'set confirm:true — outbound calls cost money', 'CONFIRM_REQUIRED');
     const s = getSettings(userId);
-    assertCallsAllowed(userId, s); // throws precise reason
+    if ((s.telephonyProvider || 'twilio') === 'sim') assertSimAllowed(userId, s);
+    else assertCallsAllowed(userId, s); // throws precise reason
     const r = await deliverCall(userId, s, body.reason || 'manual');
     audit(userId, 'assistant.call.start', { sid: r.sid, to: maskPhone(s.destinationNumber) }, req);
     return json(res, 200, { call: r.call, sid: r.sid });
+  }
+
+  if (p === '/sim/status' && method === 'GET') {
+    return json(res, 200, { capabilities: sim.capabilities(), telephonyProvider: getSettings(userId).telephonyProvider });
+  }
+  if (p === '/sim/speak' && method === 'POST') {
+    requireCsrf(ctx);
+    const s = getSettings(userId); assertActivated(s);
+    const body = await readJson(req);
+    const text = str(body.text || '', { min: 1, max: 1500, name: 'text' });
+    const r = await sim.speak(text);
+    audit(userId, 'assistant.sim.speak', { ok: r.ok }, req);
+    if (!r.ok) throw new HttpError(502, r.error || 'TTS failed', 'SIM_TTS_FAILED');
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/sim/listen' && method === 'POST') {
+    requireCsrf(ctx);
+    const s = getSettings(userId); assertActivated(s);
+    const body = await readJson(req);
+    const r = body.mode === 'record'
+      ? await sim.recordAndTranscribe(speech, { seconds: Math.max(3, Math.min(30, Number(body.seconds) || 8)) })
+      : await sim.listen({ timeout: Math.max(5000, Math.min(60000, Number(body.timeout) || 20000)) });
+    audit(userId, 'assistant.sim.listen', { ok: r.ok }, req);
+    return json(res, 200, { ok: r.ok, text: r.text || '', error: r.ok ? null : r.error });
   }
 
   if (p === '/whatsapp/send' && method === 'POST') {

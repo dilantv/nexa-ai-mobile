@@ -153,6 +153,7 @@ async function executeLoop(task, messages, startStep = 1, preApproved = null) {
     if (!toolCall) {
       task.result = { text: res.text, provider: res.provider, model: res.model };
       setState(task, 'succeeded', { result: task.result });
+      emit(task.userId, task.id, 'result', { text: res.text, provider: res.provider, model: res.model });
       return;
     }
 

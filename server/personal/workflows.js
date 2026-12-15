@@ -2,10 +2,11 @@
 import { config } from '../config.js';
 import { store, uid } from '../store.js';
 import { getSettings } from './settings.js';
-import { assertWhatsAppAllowed, assertCallsAllowed, localClock, minutesOf, inQuietHours } from './guard.js';
+import { assertWhatsAppAllowed, assertCallsAllowed, assertSimAllowed, localClock, minutesOf, inQuietHours } from './guard.js';
 import { buildBriefing, openTasks } from './assistant.js';
 import * as whatsapp from './whatsapp.js';
 import * as twilio from './twilio.js';
+import * as sim from './sim.js';
 
 export function publicBase() {
   return (config.publicUrl || '').replace(/\/$/, '');
@@ -41,6 +42,21 @@ export async function deliverWhatsApp(userId, settings, body, { template } = {})
 }
 
 export async function deliverCall(userId, settings, reason) {
+  // Local SIM gateway (on-device, free) vs Twilio Programmable Voice (paid).
+  if ((settings.telephonyProvider || 'twilio') === 'sim') {
+    assertSimAllowed(userId, settings);
+    if (!sim.capabilities().canCall) {
+      const e = new Error('SIM calling unavailable: termux-telephony-call not found (install Termux:API)'); e.code = 'SIM_NOT_AVAILABLE'; e.status = 503; throw e;
+    }
+    const r = await sim.placeCall(settings.destinationNumber);
+    const row = logCall(userId, {
+      provider: 'sim', sid: null, to: settings.destinationNumber, from: settings.primaryCallerId || 'device-sim',
+      status: r.ok ? 'dialing' : 'failed', reason: reason || 'briefing', startedAt: new Date().toISOString(),
+      costUsd: 0, summary: null, actionItems: [], transcript: [], error: r.ok ? null : r.error,
+    });
+    if (!r.ok) { const e = new Error(r.error || 'SIM call failed'); e.code = 'SIM_CALL_FAILED'; e.status = 502; e.row = row; throw e; }
+    return { ok: true, sid: null, provider: 'sim', call: row };
+  }
   assertCallsAllowed(userId, settings);
   if (!twilio.twilioConfigured()) {
     const e = new Error('Twilio is not configured'); e.code = 'TWILIO_NOT_CONFIGURED'; e.status = 503; throw e;

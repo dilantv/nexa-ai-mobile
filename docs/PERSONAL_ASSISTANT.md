@@ -68,7 +68,45 @@ country rollout; it cannot be assumed available. **This build retains ordinary W
 messaging plus conventional Twilio phone calls.** If your Meta account exposes Calling
 API in your region, it can be added as another adapter without changing the rest.
 
+## Telephony options (pick one per account)
+
+| Option | Cost | How it reaches a phone number | Status |
+|---|---|---|---|
+| **Twilio** | paid (trial credit) | carrier PSTN + real-time STT/TTS + barge-in | implemented (needs your Twilio account) |
+| **Local SIM gateway (this phone)** | free (uses your SIM minutes) | `termux-telephony-call` dials from your SIM | implemented (Termux:API required) |
+| **3CX / SIP PBX** | PBX is free-ish, **PSTN is not** | needs a **SIP trunk** (paid) or a **GSM/VoIP gateway device** | not implemented |
+
+### Local SIM gateway (recommended for free testing)
+Set **Telephony provider = sim** in Assistant settings. NEXA then dials your verified
+destination number from **this phone's SIM** and drives the conversation on-device:
+
+- `termux-telephony-call <number>` — places the call from your SIM.
+- `termux-tts-speak "<text>"` — the AI speaks (text-to-speech).
+- `termux-speech-to-text` / `termux-microphone-record` — the AI listens (speech-to-text).
+
+**Hard limits (not hidden):**
+1. Android forbids apps from injecting audio **into** a cellular call. The only
+   practical method is the **speakerphone loop**: NEXA speaks on the speaker and the
+   live call's microphone carries it to the other side. **You must enable speakerphone**
+   when you answer.
+2. Quality/echo depend on the device; it is not carrier-grade.
+3. Requires the **Termux:API** app installed and granted `CALL_PHONE` + `RECORD_AUDIO`.
+4. It is a manual, push-to-talk style flow (Speak / Listen buttons), not a
+   fully automated two-way loop, because call audio cannot be intercepted.
+
+The SIM path skips the paid guards (no spend limits) but still enforces: assistant
+activated, calls enabled, destination **verified**, not opted out, and outside quiet hours.
+
+### Why not 3CX?
+3CX is a PBX (call routing), not a carrier. To place a call to a real mobile number it
+still needs a **SIP trunk from a telecom provider (paid)** or a **GSM gateway device**
+(SIM box hardware). 3CX's free licence does not include PSTN minutes, and Android
+cannot bridge its own SIM audio into a SIP server without root. If you later have a SIP
+trunk or a GSM gateway, a SIP adapter (SIP + RTP + TTS/STT) can be added as another
+provider without changing the rest of the system.
+
 ## Security & cost controls
+
 - Admin-only routes (`isAdmin`), CSRF on every mutation, secrets in `data/personal-secrets.json` (0600), never returned.
 - **Explicit activation**: POST `/api/assistant/authorize` with the exact phrase
   `ACTIVATE PERSONAL ASSISTANT`; `acknowledgePaid` must be set for calls.

@@ -92,3 +92,16 @@ test('another user cannot see the first user\'s tasks (data separation)', () => 
   assert.equal(store.list('tasks', 'usr_other').length, 0);
   assert.ok(store.list('tasks', 'usr_test').length >= 4);
 });
+
+test('orchestrator emits a result event carrying the final answer', async () => {
+  mockMode = 'answer';
+  const { subscribe } = await import('../server/orchestrator.js');
+  const seen = [];
+  const unsub = subscribe(user.id, (e) => seen.push(e));
+  const task = createTask(user.id, { agent: 'general', prompt: 'final answer event' });
+  await waitFor(task.id, ['succeeded', 'failed']);
+  unsub();
+  const resultEvent = seen.find((e) => e.type === 'result' && e.detail && e.detail.text);
+  assert.ok(resultEvent, 'a result event with text was emitted');
+  assert.match(resultEvent.detail.text, /mocked free model/);
+});

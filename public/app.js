@@ -186,6 +186,24 @@ function paintMessage(m) {
 }
 function paintChat() { S.chat.forEach(paintMessage); }
 
+// Paint a task's final answer/error exactly once, fetching the authoritative
+// task record (the local list is often stale right after completion).
+const PAINTED = new Set();
+async function finishTask(taskId, hint) {
+  if (!taskId || PAINTED.has(taskId)) return;
+  let task = S.tasks.find((t) => t.id === taskId);
+  try {
+    const r = await api('/api/tasks/' + taskId);
+    task = r.task;
+    const i = S.tasks.findIndex((t) => t.id === taskId);
+    if (i >= 0) S.tasks[i] = task; else S.tasks.unshift(task);
+  } catch { /* keep whatever we have */ }
+  if (S.activeTaskId !== taskId) return;
+  if (task && task.result && task.result.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: task.result.text }); }
+  else if (hint && hint.text) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: hint.text }); }
+  else if (task && task.error) { PAINTED.add(taskId); paintMessage({ kind: 'agent', text: 'Error: ' + task.error.message + (task.error.code ? ` [${task.error.code}]` : '') }); }
+}
+
 async function sendChat() {
   if (S.busy) return;
   const prompt = $('#prompt').value.trim(); if (!prompt) return;
@@ -443,6 +461,7 @@ function paintAssistant(main, d) {
         <div><label>Quiet hours</label><div class="row"><input id="pa_qs" value="${esc(s.quietHours.start)}"><input id="pa_qe" value="${esc(s.quietHours.end)}"></div></div>
         <div><label>Language</label><select id="pa_lang">${['en-US', 'fr-FR', 'ar-SA'].map(function (l) { return '<option value="' + l + '"' + (l === s.language ? ' selected' : '') + '>' + l + '</option>'; }).join('')}</select></div>
         <div><label>Voice</label><input id="pa_voice" value="${esc(s.voice)}"></div>
+        <div><label>Telephony provider</label><select id="pa_tel">${['twilio', 'sim'].map(function (t) { return '<option value="' + t + '"' + (t === s.telephonyProvider ? ' selected' : '') + '>' + t + '</option>'; }).join('')}</select></div>
         <div><label>Max call seconds</label><input id="pa_max" type="number" value="${s.maxCallSeconds}"></div>
         <div><label>Daily limit USD</label><input id="pa_daily" type="number" step="0.01" value="${s.limits.dailyUsd}"></div>
         <div><label>Monthly limit USD</label><input id="pa_monthly" type="number" step="0.01" value="${s.limits.monthlyUsd}"></div>
@@ -473,6 +492,19 @@ function paintAssistant(main, d) {
       </div>
       <p class="muted small">Stored in data/personal-secrets.json (0600) and never returned to the app.</p>
       <button class="btn small" id="pa_creds">Save credentials</button>
+    </div>
+
+    <div class="card"><h2>Local SIM gateway</h2>
+      <p class="muted small">Uses your phone's own SIM (Termux:API) — free, no trunk. Android cannot inject audio into a call, so <b>enable speakerphone</b>: the other side hears the AI through the mic. Echo/quality vary by device.</p>
+      <div class="kv"><span>call (termux-telephony-call)</span><b>${st.sim && st.sim.canCall ? 'available' : 'unavailable'}</b></div>
+      <div class="kv"><span>speak (termux-tts-speak)</span><b>${st.sim && st.sim.tts ? 'available' : 'unavailable'}</b></div>
+      <div class="kv"><span>listen (STT / mic)</span><b>${st.sim && (st.sim.stt || st.sim.mic) ? 'available' : 'unavailable'}</b></div>
+      <div class="row wrap" style="margin-top:8px">
+        <button class="btn small primary" id="pa_simcall">Call me via SIM</button>
+        <button class="btn small" id="pa_simspeak">Speak test</button>
+        <button class="btn small" id="pa_simlisten">Listen (10s)</button>
+      </div>
+      <div id="pa_simout" class="small muted" style="margin-top:6px"></div>
     </div>
 
     <div class="card"><h2>Actions</h2>
@@ -526,6 +558,7 @@ function wireAssistant(main) {
       schedule: { timezone: val('pa_tz'), briefing: val('pa_brief'), evening: val('pa_evening'), followUp: val('pa_follow') },
       quietHours: { start: val('pa_qs'), end: val('pa_qe') },
       language: $('#pa_lang').value, voice: val('pa_voice'),
+      telephonyProvider: $('#pa_tel').value,
       maxCallSeconds: Number(val('pa_max')),
       limits: { dailyUsd: Number(val('pa_daily')), monthlyUsd: Number(val('pa_monthly')) },
     };
@@ -575,6 +608,23 @@ function wireAssistant(main) {
     try { await api('/api/assistant/call', { method: 'POST', body: { confirm: true, reason: 'manual-test' } }); toast('Call initiated'); reload(); }
     catch (e) { toast(e.message, true); }
   });
+  on('pa_simcall', async () => {
+    if (!confirm('Dial your second number from THIS phone\'s SIM now? Enable speakerphone after answering.')) return;
+    try {
+      await api('/api/assistant/settings', { method: 'POST', body: { telephonyProvider: 'sim' } });
+      await api('/api/assistant/call', { method: 'POST', body: { confirm: true, reason: 'sim-manual' } });
+      toast('Dialing via SIM'); reload();
+    } catch (e) { toast(e.message, true); }
+  });
+  on('pa_simspeak', async () => {
+    try { await api('/api/assistant/sim/speak', { method: 'POST', body: { text: 'NEXA voice test. This is the on-device SIM assistant speaking.' } }); toast('Speaking'); }
+    catch (e) { toast(e.message, true); }
+  });
+  on('pa_simlisten', async () => {
+    const out = $('#pa_simout'); if (out) out.textContent = 'Listening…';
+    try { const r = await api('/api/assistant/sim/listen', { method: 'POST', body: { timeout: 10000 } }); if (out) out.textContent = r.ok ? ('Heard: ' + (r.text || '(nothing)')) : ('Error: ' + r.error); }
+    catch (e) { if (out) out.textContent = 'Error: ' + e.message; }
+  });
   on('pa_add', async () => {
     const title = val('pa_title'); if (!title) return;
     try { await api('/api/assistant/tasks', { method: 'POST', body: { title } }); toast('Task added'); reload(); }
@@ -609,11 +659,9 @@ function connectSSE() {
         const stateEl = box.parentElement.querySelector('[data-state]');
         if (stateEl) stateEl.textContent = task ? task.state : '';
       }
+      if (p.type === 'result' && p.detail && p.detail.text) finishTask(p.taskId, { text: p.detail.text });
       if (p.type === 'state' && p.detail.state === 'awaiting_approval') toast('Approval required — open Tasks');
-      if (p.type === 'state' && p.detail.state === 'succeeded') {
-        const finalText = task?.result?.text;
-        if (finalText && S.activeTaskId === p.taskId) paintMessage({ kind: 'agent', text: finalText });
-      }
+      if (p.type === 'state' && ['succeeded', 'failed', 'cancelled'].includes(p.detail.state)) finishTask(p.taskId);
       if (p.type === 'state' && S.view === 'tasks') refreshTasks(true);
     });
   } catch {}
